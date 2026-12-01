@@ -55,7 +55,7 @@ import { createMailer } from '../infrastructure/email'
 import { findCep, PublicCompanyLookup } from '../infrastructure/external/company-lookup'
 import { TransparenciaSanctions } from '../infrastructure/external/sanctions-lookup'
 import { envPresence } from '../infrastructure/env'
-import { clearCookie, PORTAL_COOKIE, readCookie, setCookie, STAFF_COOKIE, verifySession } from '../infrastructure/security'
+import { clearCookie, PORTAL_COOKIE, readCookie, setCookie, signSession, STAFF_COOKIE, verifySession } from '../infrastructure/security'
 import { getStorage } from '../infrastructure/storage'
 import { getUauGateway } from '../infrastructure/uau'
 
@@ -165,6 +165,27 @@ class RedirectResponse {
   ) {}
 }
 
+/** Página HTML mínima (fim do login Microsoft em janela pop-up). */
+class HtmlResponse {
+  constructor(
+    readonly html: string,
+    readonly cookies: string[] = [],
+  ) {}
+}
+
+/**
+ * Fim do login em pop-up (app aberto em iframe no portal): a Microsoft não pode
+ * ser exibida dentro de iframe, e o cookie gravado no pop-up (contexto de 1º nível)
+ * não chega ao iframe (cookies particionados). Então o pop-up entrega ao iframe,
+ * via postMessage na mesma origem, um token de troca de 60 s que o iframe troca
+ * pela sessão em POST /auth/handoff.
+ */
+function popupResult(payload: { handoff?: string; error?: string }, cookies: string[]): HtmlResponse {
+  const data = JSON.stringify({ type: 'forn-login', ...payload }).replace(/</g, '\u003c')
+  const html = `<!doctype html><meta charset="utf-8"><title>Entrando…</title><p style="font-family:sans-serif">Concluindo o login…</p><script>(function(){var d=${data};try{if(window.opener){window.opener.postMessage(d,location.origin);window.close();return}}catch(e){}location.replace(d.handoff?'/':'/entrar?erro='+encodeURIComponent(d.error||'Falha no login'))})()</script>`
+  return new HtmlResponse(html, cookies)
+}
+
 /** Resposta JSON que também grava cookies. */
 class CookieResponse {
   constructor(
@@ -211,23 +232,40 @@ pub('POST', '/auth/dev-login', async (c) => {
 
 pub('POST', '/auth/logout', async () => new CookieResponse({ ok: true }, [clearCookie(STAFF_COOKIE)]))
 
-pub('GET', '/auth/microsoft/start', async () => {
+pub('GET', '/auth/microsoft/start', async (c) => {
   const { url, state } = entraAuthorizeUrl()
-  return new RedirectResponse(url, [setCookie('forn_oidc', state, 600)])
+  const popup = c.url.searchParams.get('popup') === '1'
+  return new RedirectResponse(url, [setCookie('forn_oidc', state, 600), popup ? setCookie('forn_popup', '1', 600) : clearCookie('forn_popup')])
+})
+
+pub('POST', '/auth/handoff', async (c) => {
+  const { token } = parse(z.object({ token: z.string().min(10).max(2000) }), await c.json())
+  const h = verifySession(token, 'user')
+  if (!h || !h.sub.startsWith('handoff:')) throw new AppError('ENTRA_STATE', 'Login expirado. Tente entrar de novo.', 401)
+  const actor = await loadActor(getDb(), h.sub.slice('handoff:'.length))
+  if (!actor) throw new AppError('NO_ACCESS', 'Usuário inativo ou inexistente.', 403)
+  const s = issueStaffSession(actor.id)
+  return new CookieResponse({ user: toUserDTO(actor) }, [setCookie(STAFF_COOKIE, s.value, s.maxAge)])
 })
 
 pub('GET', '/auth/microsoft/callback', async (c) => {
   const code = c.url.searchParams.get('code')
   const state = c.url.searchParams.get('state')
+  const popup = readCookie(c.req.headers.get('cookie'), 'forn_popup') === '1'
   const clear = clearCookie('forn_oidc')
-  if (!code || !state) return new RedirectResponse('/entrar?erro=cancelado', [clear])
+  const clears = popup ? [clear, clearCookie('forn_popup')] : [clear]
+  if (!code || !state) return popup ? popupResult({ error: 'cancelado' }, clears) : new RedirectResponse('/entrar?erro=cancelado', clears)
   try {
     const userId = await entraCallback(getDb(), code, state, readCookie(c.req.headers.get('cookie'), 'forn_oidc'))
+    if (popup) {
+      const handoff = signSession({ kind: 'user', sub: `handoff:${userId}`, exp: Math.floor(Date.now() / 1000) + 60 })
+      return popupResult({ handoff }, clears)
+    }
     const s = issueStaffSession(userId)
-    return new RedirectResponse('/', [clear, setCookie(STAFF_COOKIE, s.value, s.maxAge)])
+    return new RedirectResponse('/', [...clears, setCookie(STAFF_COOKIE, s.value, s.maxAge)])
   } catch (err) {
     const e = toAppError(err)
-    return new RedirectResponse(`/entrar?erro=${encodeURIComponent(e.message)}`, [clear])
+    return popup ? popupResult({ error: e.message }, clears) : new RedirectResponse(`/entrar?erro=${encodeURIComponent(e.message)}`, clears)
   }
 })
 
@@ -391,6 +429,11 @@ function toResponse(result: unknown, status: number, correlationId: string): Res
     const headers = new Headers({ location: result.location, ...SECURITY_HEADERS })
     for (const c of result.cookies) headers.append('set-cookie', c)
     return new Response(null, { status: 302, headers })
+  }
+  if (result instanceof HtmlResponse) {
+    const headers = new Headers({ 'content-type': 'text/html; charset=utf-8', ...SECURITY_HEADERS })
+    for (const c of result.cookies) headers.append('set-cookie', c)
+    return new Response(result.html, { status: 200, headers })
   }
   if (result instanceof CookieResponse) return json(result.body, status, correlationId, result.cookies)
   return json(result ?? { ok: true }, status, correlationId)
