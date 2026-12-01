@@ -71,8 +71,11 @@ export function readCookie(header: string | null, name: string): string | null {
 }
 
 export function setCookie(name: string, value: string, maxAgeSeconds: number): string {
-  const secure = isProduction() || process.env.VERCEL === '1' ? '; Secure' : ''
-  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure}`
+  // Em HTTPS: SameSite=None + Partitioned para a sessão funcionar quando o app
+  // é embutido em iframe no portal (contexto cross-site). Em dev (HTTP), Lax.
+  const https = isProduction() || process.env.VERCEL === '1'
+  const attrs = https ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax'
+  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; ${attrs}; Max-Age=${maxAgeSeconds}`
 }
 
 export const clearCookie = (name: string) => setCookie(name, '', 0)

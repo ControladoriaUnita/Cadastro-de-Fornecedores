@@ -91,7 +91,7 @@ Fontes gratuitas: **Receita Federal** (BrasilAPI, reserva CNPJ.ws) e **Portal da
 
 ## Segurança
 
-- Sessões em cookie `HttpOnly`/`SameSite=Lax`, assinadas com HMAC; nada de token no `localStorage`.
+- Sessões em cookie `HttpOnly` (`SameSite=None; Secure; Partitioned` em HTTPS, para funcionar em iframe no portal; `Lax` em dev), assinadas com HMAC; nada de token no `localStorage`.
 - Toda requisição que altera dados exige `X-Requested-With: fornecedores` (barra CSRF).
 - Entradas validadas com Zod no servidor; tipo real do arquivo conferido pelos primeiros bytes (PDF/PNG/JPG, até 4 MB).
 - Arquivos privados; download só pela API, com `Content-Security-Policy: sandbox`.
