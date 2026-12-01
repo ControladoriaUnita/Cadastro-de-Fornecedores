@@ -15,6 +15,14 @@ import { useAuth } from '@/lib/auth'
  * com a identidade Unità: painel grafite, logo branco, padrão "UN" a 7% e o laranja só como acento (faixa no topo).
  * No celular o painel vira uma faixa no topo.
  */
+function inIframe() {
+  try {
+    return window.self !== window.top
+  } catch {
+    return true
+  }
+}
+
 export function LoginPage() {
   const { status } = useAuth()
   const qc = useQueryClient()
@@ -45,7 +53,43 @@ export function LoginPage() {
 
   const microsoftLogin = () => {
     setBusy('microsoft')
-    window.location.href = '/api/auth/microsoft/start'
+    setError(null)
+    // A Microsoft não abre dentro de iframe: no portal, o login vai para um pop-up
+    if (!inIframe()) {
+      window.location.href = '/api/auth/microsoft/start'
+      return
+    }
+    const popup = window.open('/api/auth/microsoft/start?popup=1', 'forn-login', 'popup,width=520,height=680')
+    if (!popup) {
+      setBusy(null)
+      setError('O navegador bloqueou a janela de login. Permita pop-ups para este site e tente de novo.')
+      return
+    }
+    const finish = () => {
+      window.removeEventListener('message', onMessage)
+      window.clearInterval(timer)
+    }
+    const onMessage = async (ev: MessageEvent) => {
+      if (ev.origin !== window.location.origin || ev.data?.type !== 'forn-login') return
+      finish()
+      try {
+        if (!ev.data.handoff) throw new Error(ev.data.error === 'cancelado' ? 'Login cancelado.' : ev.data.error || 'Falha no login.')
+        await api('/auth/handoff', { method: 'POST', body: { token: ev.data.handoff } })
+        await qc.invalidateQueries({ queryKey: ['me'] })
+      } catch (err) {
+        setError(errorMessage(err))
+      } finally {
+        setBusy(null)
+      }
+    }
+    window.addEventListener('message', onMessage)
+    const timer = window.setInterval(() => {
+      // Só libera o botão; o listener continua (a Microsoft pode isolar o pop-up e fazer closed=true antes da hora)
+      if (popup.closed) {
+        window.clearInterval(timer)
+        setBusy(null)
+      }
+    }, 800)
   }
 
   const dev = config.data?.mode === 'dev'
