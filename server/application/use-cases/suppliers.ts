@@ -2,9 +2,11 @@
  * Fornecedores: busca por CNPJ/CPF em tempo real, lista, ficha, análise de risco,
  * importação da base do UAU e avaliações.
  */
-import { and, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm'
 import type { z } from 'zod'
 import type {
+  CertificationRowDTO,
+  CertificationSituation,
   CompanyDTO,
   DocumentDTO,
   DocumentLookupDTO,
@@ -24,7 +26,7 @@ import { personKindOf } from '../../../shared/domain/document-number'
 import { MODULE_INFO, moduleOfKind, type Module } from '../../../shared/domain/modules'
 import { UAU_ROUTES } from '../../../shared/domain/uau-payload'
 import { selectUauSuppliers, UAU_SYNC_MAX_CODE, UAU_SYNC_RANGE, UAU_SYNC_STOP_AFTER_EMPTY } from '../../../shared/domain/uau-suppliers'
-import { documentChecklist, expiryState } from '../../../shared/domain/documents'
+import { documentChecklist, expiryState, type ReviewStatus } from '../../../shared/domain/documents'
 import { monthKey, supplierScores, weightedAverage } from '../../../shared/domain/evaluation'
 import { CLOSED_STATUSES, type RequestStatus } from '../../../shared/domain/request/status'
 import { evaluateRisk, type RiskFacts, type RiskLevel } from '../../../shared/domain/risk'
@@ -536,4 +538,127 @@ export async function createEvaluation(deps: UseCaseDeps, input: z.infer<typeof 
 /** Tipos de documento do fornecedor (para upload pela equipe quando ele não tem modelo). */
 export async function activeDocumentTypeIds(deps: UseCaseDeps) {
   return (await deps.db.select({ id: documentTypes.id }).from(documentTypes).where(eq(documentTypes.active, true))).map((r) => r.id)
+}
+
+// ----------------------------------------------------------------------------- certificação
+
+/**
+ * Painel de certificação: fornecedores PJ com documentos de certificação ou cujo modelo os exige,
+ * com a situação de validade de cada documento e o que falta.
+ */
+export async function listCertifications(deps: UseCaseDeps): Promise<CertificationRowDTO[]> {
+  requirePermission(deps.ctx.actor, PERMISSIONS.supplierRead)
+  requireModule(deps.ctx.actor, 'pj')
+  const today = deps.ctx.now()
+  const { modelRequirements } = schema
+
+  const certTypes = await deps.db
+    .select({ id: documentTypes.id, name: documentTypes.name })
+    .from(documentTypes)
+    .where(and(eq(documentTypes.category, 'certificacao'), eq(documentTypes.module, 'pj')))
+  if (!certTypes.length) return []
+  const certIds = certTypes.map((t) => t.id)
+  const typeName = new Map(certTypes.map((t) => [t.id, t.name]))
+
+  const reqs = await deps.db
+    .select({ modelId: modelRequirements.modelId, typeId: modelRequirements.documentTypeId, required: modelRequirements.required, altOf: modelRequirements.alternativeOfTypeId })
+    .from(modelRequirements)
+    .where(inArray(modelRequirements.documentTypeId, certIds))
+  const reqsByModel = new Map<string, typeof reqs>()
+  for (const r of reqs) reqsByModel.set(r.modelId, [...(reqsByModel.get(r.modelId) ?? []), r])
+
+  const docs = await deps.db
+    .select({
+      id: documents.id,
+      supplierId: documents.supplierId,
+      typeId: documents.documentTypeId,
+      issuedAt: documents.issuedAt,
+      expiresAt: documents.expiresAt,
+      reviewStatus: documents.reviewStatus,
+      notApplicable: documents.notApplicable,
+      createdAt: documents.createdAt,
+    })
+    .from(documents)
+    .leftJoin(requests, eq(requests.id, documents.requestId))
+    .where(and(isNull(documents.replacedAt), inArray(documents.documentTypeId, certIds), notFromDroppedRequest, sql`${documents.reviewStatus} <> 'reprovado'`))
+  const docsBy = new Map<string, typeof docs>()
+  for (const d of docs) docsBy.set(d.supplierId, [...(docsBy.get(d.supplierId) ?? []), d])
+
+  const modelIds = [...reqsByModel.keys()]
+  const supplierIds = [...docsBy.keys()]
+  const conds = [...(modelIds.length ? [inArray(suppliers.modelId, modelIds)] : []), ...(supplierIds.length ? [inArray(suppliers.id, supplierIds)] : [])]
+  if (!conds.length) return []
+  const rows = await deps.db
+    .select({
+      id: suppliers.id,
+      document: suppliers.document,
+      legalName: suppliers.legalName,
+      tradeName: suppliers.tradeName,
+      status: suppliers.status,
+      riskLevel: suppliers.riskLevel,
+      modelId: suppliers.modelId,
+      modelName: supplierModels.name,
+    })
+    .from(suppliers)
+    .leftJoin(supplierModels, eq(supplierModels.id, suppliers.modelId))
+    .where(and(eq(suppliers.personKind, 'PJ'), or(...conds)))
+
+  const evals = rows.length
+    ? await deps.db
+        .select({ supplierId: evaluations.supplierId, avg: sql<string>`avg(${evaluations.average})` })
+        .from(evaluations)
+        .where(inArray(evaluations.supplierId, rows.map((r) => r.id)))
+        .groupBy(evaluations.supplierId)
+    : []
+  const avgBy = new Map(evals.map((e) => [e.supplierId, e.avg]))
+
+  const RANK: Record<CertificationSituation, number> = { vencido: 0, vencendo: 1, pendente: 2, alternativa: 3, valido: 4, nao_aplica: 5 }
+  return rows
+    .map((s): CertificationRowDTO => {
+      const modelReqs = (s.modelId && reqsByModel.get(s.modelId)) || []
+      const altTypes = new Set(modelReqs.filter((r) => r.altOf).map((r) => r.typeId))
+      const sdocs = (docsBy.get(s.id) ?? []).map((d) => ({
+        id: d.id,
+        documentTypeId: d.typeId,
+        typeName: typeName.get(d.typeId) ?? 'Documento',
+        alternative: altTypes.has(d.typeId),
+        issuedAt: d.issuedAt,
+        expiresAt: d.expiresAt,
+        expiry: expiryState(d.expiresAt, today),
+        reviewStatus: d.reviewStatus as ReviewStatus,
+        notApplicable: d.notApplicable,
+        createdAt: d.createdAt.toISOString(),
+      }))
+      const has = new Set(sdocs.map((d) => d.documentTypeId))
+      const missing = modelReqs
+        .filter((r) => !r.altOf && r.required && !has.has(r.typeId) && !modelReqs.some((a) => a.altOf === r.typeId && has.has(a.typeId)))
+        .map((r) => typeName.get(r.typeId) ?? 'Documento')
+
+      const live = sdocs.filter((d) => !d.notApplicable)
+      let situation: CertificationSituation
+      if (live.some((d) => d.expiry === 'vencido')) situation = 'vencido'
+      else if (live.some((d) => d.expiry === 'vencendo')) situation = 'vencendo'
+      else if (missing.length || !sdocs.length) situation = 'pendente'
+      else if (!live.length) situation = 'nao_aplica'
+      else if (live.every((d) => d.alternative)) situation = 'alternativa'
+      else situation = 'valido'
+
+      const dates = live.map((d) => d.expiresAt).filter((x): x is string => !!x).sort()
+      const avg = avgBy.get(s.id)
+      return {
+        supplierId: s.id,
+        document: s.document,
+        legalName: s.legalName,
+        tradeName: s.tradeName,
+        status: s.status as SupplierStatus,
+        riskLevel: s.riskLevel as RiskLevel,
+        modelName: s.modelName,
+        average: avg != null ? Math.round(Number(avg) * 100) / 100 : null,
+        situation,
+        nextExpiry: dates[0] ?? null,
+        docs: sdocs.sort((a, b) => a.typeName.localeCompare(b.typeName, 'pt-BR')),
+        missing,
+      }
+    })
+    .sort((a, b) => RANK[a.situation] - RANK[b.situation] || a.legalName.localeCompare(b.legalName, 'pt-BR'))
 }
