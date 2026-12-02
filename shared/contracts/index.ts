@@ -647,3 +647,39 @@ export interface OutboxItemDTO {
   error: string | null
   createdAt: string
 }
+
+// ----------------------------------------------------------------------------- certificação
+
+/** Situação de certificação do fornecedor (a pior entre os documentos de certificação). */
+export type CertificationSituation = 'vencido' | 'vencendo' | 'pendente' | 'valido' | 'alternativa' | 'nao_aplica'
+
+export interface CertificationDocDTO {
+  id: string
+  documentTypeId: string
+  typeName: string
+  /** Documento alternativo (ex.: auditoria no lugar da certificação) */
+  alternative: boolean
+  issuedAt: string | null
+  expiresAt: string | null
+  expiry: ExpiryState
+  reviewStatus: ReviewStatus
+  notApplicable: boolean
+  createdAt: string
+}
+
+export interface CertificationRowDTO {
+  supplierId: string
+  document: string
+  legalName: string
+  tradeName: string | null
+  status: SupplierStatus
+  riskLevel: RiskLevel
+  modelName: string | null
+  average: number | null
+  situation: CertificationSituation
+  /** Vencimento mais próximo entre os documentos com validade */
+  nextExpiry: string | null
+  docs: CertificationDocDTO[]
+  /** Certificações exigidas pelo modelo sem documento nem alternativa */
+  missing: string[]
+}

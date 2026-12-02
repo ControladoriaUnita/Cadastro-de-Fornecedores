@@ -361,6 +361,7 @@ staff('GET', '/documents/:id/file', async (deps, c) => {
 }, undefined, byDocument)
 
 // fornecedores e avaliações
+staff('GET', '/certifications', (deps) => suppliersUC.listCertifications(deps), undefined, 'pj')
 staff('GET', '/suppliers', async (deps, c) => suppliersUC.listSuppliers(deps, moduleParam(c)))
 staff('POST', '/suppliers/uau-sync', async (deps, c) => suppliersUC.syncFromUau(deps, parse(uauSyncSchema, await c.json())))
 staff('POST', '/suppliers/import', async (deps, c) => suppliersUC.importFromUau(deps, parse(importFromUauSchema, await c.json()).documents), undefined, 'pj')

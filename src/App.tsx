@@ -15,6 +15,7 @@ const NewRequestPage = lazy(() => import('@/features/requests/NewRequestPage'))
 const RequestPage = lazy(() => import('@/features/requests/RequestPage'))
 const SuppliersPage = lazy(() => import('@/features/suppliers/SuppliersPage'))
 const SupplierPage = lazy(() => import('@/features/suppliers/SupplierPage'))
+const CertificationsPage = lazy(() => import('@/features/certifications/CertificationsPage'))
 const ValidationQueuePage = lazy(() => import('@/features/validation/ValidationQueuePage'))
 const ValidationPage = lazy(() => import('@/features/validation/ValidationPage'))
 const ModelsPage = lazy(() => import('@/features/models/ModelsPage'))
@@ -88,6 +89,7 @@ export function App() {
           <Route path={PATHS.newRequest} element={g([P.requestCreate], <NewRequestPage module="pj" />, 'pj')} />
           <Route path={PATHS.evaluate} element={g([P.evaluationCreate], <EvaluatePage />, 'pj')} />
           <Route path={PATHS.suppliers} element={g([P.supplierRead], <SuppliersPage module="pj" />, 'pj')} />
+          <Route path={PATHS.certifications} element={g([P.supplierRead], <CertificationsPage />, 'pj')} />
           <Route path={PATHS.validation} element={g([P.requestApprove], <ValidationQueuePage module="pj" />, 'pj')} />
           <Route path={PATHS.models} element={g([P.modelRead], <ModelsPage module="pj" />, 'pj')} />
           {/* Pessoas Físicas/PF */}

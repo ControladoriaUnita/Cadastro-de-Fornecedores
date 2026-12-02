@@ -21,6 +21,7 @@ export const PATHS = {
   evaluate: '/avaliar',
   suppliers: '/fornecedores',
   supplier: (id: string) => `/fornecedores/${id}`,
+  certifications: '/certificacao',
   validation: '/validacao',
   validate: (id: string) => `/validacao/${id}`,
   models: '/modelos',
@@ -57,6 +58,7 @@ export const NAV_BY_MODULE: Record<Module, NavItem[]> = {
     { to: PATHS.requests, label: 'Solicitações', anyOf: [P.requestReadOwn, P.requestReadAll] },
     { to: PATHS.evaluate, label: 'Avaliar', anyOf: [P.evaluationCreate] },
     { to: PATHS.suppliers, label: 'Fornecedores', anyOf: [P.supplierRead] },
+    { to: PATHS.certifications, label: 'Certificação', anyOf: [P.supplierRead] },
     { to: PATHS.validation, label: 'Validação ERP', anyOf: [P.requestApprove] },
     { to: PATHS.models, label: 'Modelos', anyOf: [P.modelRead] },
     { to: PATHS.dev, label: 'Painel dev', anyOf: [P.devPanel, P.usersManage, P.settingsManage] },
@@ -74,7 +76,7 @@ export const NAV_BY_MODULE: Record<Module, NavItem[]> = {
 /** Todas as entradas (para achar a primeira tela que o cargo libera). */
 export const NAV: NavItem[] = [...NAV_BY_MODULE.pj, ...NAV_BY_MODULE.pf]
 
-const PJ_LIST_PAGES: string[] = [PATHS.pjDashboard, PATHS.requests, PATHS.newRequest, PATHS.evaluate, PATHS.suppliers, PATHS.validation, PATHS.models, PATHS.dev]
+const PJ_LIST_PAGES: string[] = [PATHS.pjDashboard, PATHS.requests, PATHS.newRequest, PATHS.evaluate, PATHS.suppliers, PATHS.certifications, PATHS.validation, PATHS.models, PATHS.dev]
 
 /**
  * Módulo pelo endereço: /pf/... é Pessoas Físicas; as listas antigas são Fornecedores.
