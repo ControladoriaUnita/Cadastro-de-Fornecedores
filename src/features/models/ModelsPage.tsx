@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react'
 import type { DocumentTypeDTO, ModelDTO } from '@shared/contracts'
+import type { DocumentCategory } from '@shared/domain/documents'
 import { MODULE_INFO, type Module } from '@shared/domain/modules'
 import { PERMISSIONS } from '@shared/domain/roles'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -13,6 +14,9 @@ interface Req {
   documentTypeId: string
   required: boolean
   instructions: string
+  allowNa: boolean
+  /** Documento principal que este item substitui (pacote alternativo) */
+  alternativeOfTypeId: string | null
 }
 
 function ModelEditor({ model, types, onClose, module = 'pj' }: { model: ModelDTO | null; types: DocumentTypeDTO[]; onClose: () => void; module?: Module }) {
@@ -23,9 +27,19 @@ function ModelEditor({ model, types, onClose, module = 'pj' }: { model: ModelDTO
   const [personKind, setPersonKind] = useState<ModelDTO['personKind']>(model?.personKind ?? MODULE_INFO[module].personKind)
   const [cnae, setCnae] = useState(model?.expectedCnaePrefixes.join(', ') ?? '')
   const [active, setActive] = useState(model?.active ?? true)
-  const [reqs, setReqs] = useState<Req[]>(model?.requirements.map((r) => ({ documentTypeId: r.documentTypeId, required: r.required, instructions: r.instructions ?? '' })) ?? [])
+  const [reqs, setReqs] = useState<Req[]>(model?.requirements.map((r) => ({
+      documentTypeId: r.documentTypeId,
+      required: r.required,
+      instructions: r.instructions ?? '',
+      allowNa: r.allowNa,
+      alternativeOfTypeId: r.alternativeOfTypeId,
+    })) ?? [])
   const available = types.filter((t) => t.active && !reqs.some((r) => r.documentTypeId === t.id))
   const typeName = new Map(types.map((t) => [t.id, t.name]))
+  const typeCategory = new Map(types.map((t) => [t.id, t.category]))
+  const blank = (documentTypeId: string, alternativeOfTypeId: string | null = null): Req => ({ documentTypeId, required: true, instructions: '', allowNa: false, alternativeOfTypeId })
+  const patch = (id: string, p: Partial<Req>) => setReqs((l) => l.map((x) => (x.documentTypeId === id ? { ...x, ...p } : x)))
+  const remove = (id: string) => setReqs((l) => l.filter((x) => x.documentTypeId !== id && x.alternativeOfTypeId !== id))
 
   const save = useMutation({
     mutationFn: () =>
@@ -49,14 +63,105 @@ function ModelEditor({ model, types, onClose, module = 'pj' }: { model: ModelDTO
     },
   })
 
-  const move = (i: number, dir: -1 | 1) =>
+  /** Sobe/desce entre os itens do mesmo grupo (principais da mesma seção ou alternativas do mesmo principal). */
+  const move = (id: string, dir: -1 | 1) =>
     setReqs((list) => {
+      const me = list.find((x) => x.documentTypeId === id)!
+      const sameGroup = (x: Req) =>
+        x.alternativeOfTypeId === me.alternativeOfTypeId && (!!me.alternativeOfTypeId || typeCategory.get(x.documentTypeId) === typeCategory.get(me.documentTypeId))
+      const idx = list.map((x, k) => (sameGroup(x) ? k : -1)).filter((k) => k >= 0)
+      const pos = idx.indexOf(list.indexOf(me))
+      const other = idx[pos + dir]
+      if (other === undefined) return list
       const next = [...list]
-      const j = i + dir
-      if (j < 0 || j >= next.length) return list
-      ;[next[i], next[j]] = [next[j]!, next[i]!]
+      ;[next[idx[pos]!], next[other]] = [next[other]!, next[idx[pos]!]!]
       return next
     })
+
+  const row = (r: Req, alt: boolean) => (
+    <div className={alt ? 'rounded-control border border-dashed border-border p-2' : ''}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="min-w-0 flex-1 text-sm font-medium">{typeName.get(r.documentTypeId)}</span>
+        <label className="flex items-center gap-1.5 text-xs">
+          <input type="checkbox" checked={r.required} onChange={(e) => patch(r.documentTypeId, { required: e.target.checked })} className="accent-primary" />
+          {alt ? 'Obrigatório no pacote' : 'Obrigatório'}
+        </label>
+        <label className="flex items-center gap-1.5 text-xs">
+          <input type="checkbox" checked={r.allowNa} onChange={(e) => patch(r.documentTypeId, { allowNa: e.target.checked })} className="accent-primary" />
+          Aceita “Não se aplica”
+        </label>
+        <Button size="sm" variant="ghost" aria-label="Subir" onClick={() => move(r.documentTypeId, -1)}>
+          <ArrowUp className="size-4" />
+        </Button>
+        <Button size="sm" variant="ghost" aria-label="Descer" onClick={() => move(r.documentTypeId, 1)}>
+          <ArrowDown className="size-4" />
+        </Button>
+        <Button size="sm" variant="ghost" aria-label="Remover" onClick={() => remove(r.documentTypeId)}>
+          <Trash2 className="size-4 text-error" />
+        </Button>
+      </div>
+      <Input
+        value={r.instructions}
+        onChange={(e) => patch(r.documentTypeId, { instructions: e.target.value })}
+        placeholder={module === 'pf' ? 'Orientação para a pessoa (opcional)' : 'Orientação para o fornecedor (opcional)'}
+        className="mt-2 h-8"
+      />
+    </div>
+  )
+
+  const section = (category: DocumentCategory) => {
+    const mains = reqs.filter((r) => !r.alternativeOfTypeId && typeCategory.get(r.documentTypeId) === category)
+    const addable = available.filter((t) => t.category === category)
+    return (
+      <div>
+        <p className="mb-1 text-sm font-semibold">{category === 'cadastro' ? 'Documentos de cadastro' : 'Certificação'}</p>
+        {category === 'certificacao' && (
+          <p className="mb-2 text-xs text-text-muted">Para cada certificação, cadastre o que o fornecedor envia se não a tiver (ex.: relatório de auditoria, ensaio do produto).</p>
+        )}
+        <ul className="space-y-2">
+          {mains.map((r) => {
+            const alts = reqs.filter((x) => x.alternativeOfTypeId === r.documentTypeId)
+            return (
+              <li key={r.documentTypeId} className="rounded-control border border-border-soft p-3">
+                {row(r, false)}
+                {alts.length > 0 && <p className="mt-3 mb-1 text-xs font-medium text-text-muted">Se não tiver, enviar:</p>}
+                <div className="space-y-2">
+                  {alts.map((a) => (
+                    <div key={a.documentTypeId}>{row(a, true)}</div>
+                  ))}
+                </div>
+                {available.length > 0 && (
+                  <Select
+                    value=""
+                    onChange={(e) => e.target.value && setReqs((l) => [...l, blank(e.target.value, r.documentTypeId)])}
+                    className="mt-2 h-8 text-xs"
+                    aria-label="Adicionar alternativa"
+                  >
+                    <option value="">+ Alternativa para quem não tem este documento…</option>
+                    {available.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+        {addable.length > 0 && (
+          <Select value="" onChange={(e) => e.target.value && setReqs((l) => [...l, blank(e.target.value)])} className="mt-2" aria-label="Adicionar documento">
+            <option value="">{category === 'cadastro' ? '+ Adicionar documento de cadastro…' : '+ Adicionar certificação…'}</option>
+            {addable.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </Select>
+        )}
+      </div>
+    )
+  }
 
   return (
     <Dialog
@@ -98,57 +203,8 @@ function ModelEditor({ model, types, onClose, module = 'pj' }: { model: ModelDTO
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} className="accent-primary" /> Modelo ativo (aparece na nova solicitação)
         </label>
 
-        <div>
-          <p className="mb-2 text-sm font-semibold">Documentos exigidos</p>
-          <ul className="space-y-2">
-            {reqs.map((r, i) => (
-              <li key={r.documentTypeId} className="rounded-control border border-border-soft p-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="min-w-0 flex-1 text-sm font-medium">{typeName.get(r.documentTypeId)}</span>
-                  <label className="flex items-center gap-1.5 text-xs">
-                    <input
-                      type="checkbox"
-                      checked={r.required}
-                      onChange={(e) => setReqs((l) => l.map((x, k) => (k === i ? { ...x, required: e.target.checked } : x)))}
-                      className="accent-primary"
-                    />
-                    Obrigatório
-                  </label>
-                  <Button size="sm" variant="ghost" aria-label="Subir" onClick={() => move(i, -1)}>
-                    <ArrowUp className="size-4" />
-                  </Button>
-                  <Button size="sm" variant="ghost" aria-label="Descer" onClick={() => move(i, 1)}>
-                    <ArrowDown className="size-4" />
-                  </Button>
-                  <Button size="sm" variant="ghost" aria-label="Remover" onClick={() => setReqs((l) => l.filter((_, k) => k !== i))}>
-                    <Trash2 className="size-4 text-error" />
-                  </Button>
-                </div>
-                <Input
-                  value={r.instructions}
-                  onChange={(e) => setReqs((l) => l.map((x, k) => (k === i ? { ...x, instructions: e.target.value } : x)))}
-                  placeholder={module === 'pf' ? 'Orientação para a pessoa (opcional)' : 'Orientação para o fornecedor (opcional)'}
-                  className="mt-2 h-8"
-                />
-              </li>
-            ))}
-          </ul>
-          {available.length > 0 && (
-            <Select
-              value=""
-              onChange={(e) => e.target.value && setReqs((l) => [...l, { documentTypeId: e.target.value, required: true, instructions: '' }])}
-              className="mt-2"
-              aria-label="Adicionar documento"
-            >
-              <option value="">+ Adicionar documento…</option>
-              {available.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </Select>
-          )}
-        </div>
+        {section('cadastro')}
+        {section('certificacao')}
         {save.isError && <Alert tone="error">{errorMessage(save.error)}</Alert>}
       </div>
     </Dialog>
@@ -215,8 +271,12 @@ export default function ModelsPage({ module = 'pj' }: { module?: Module }) {
               <CardBody>
                 <ul className="space-y-1 text-sm">
                   {m.requirements.map((r) => (
-                    <li key={r.documentTypeId} className="flex items-center justify-between gap-2">
-                      <span>{r.name}</span>
+                    <li key={r.documentTypeId} className={r.alternativeOfTypeId ? 'flex items-center justify-between gap-2 pl-4 text-text-muted' : 'flex items-center justify-between gap-2'}>
+                      <span>
+                        {r.alternativeOfTypeId && '↳ ou '}
+                        {r.name}
+                        {r.category === 'certificacao' && !r.alternativeOfTypeId && <Badge className="ml-1.5">Certificação</Badge>}
+                      </span>
                       {!r.required && <span className="text-xs text-text-muted">opcional</span>}
                     </li>
                   ))}

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, CheckCircle2, Pencil, Plus, XCircle } from 'lucide-react'
+import { DOCUMENT_CATEGORIES, DOCUMENT_CATEGORY_LABELS, type DocumentCategory } from '@shared/domain/documents'
 import type { CriterionDTO, DiagnosticsDTO, DocumentTypeDTO, OutboxItemDTO, QualificationQuestionDTO, RiskRuleDTO, WorkDTO } from '@shared/contracts'
 import { RISK_SEVERITIES, SEVERITY_LABELS, type RiskSeverity } from '@shared/domain/risk'
 import { PERMISSIONS, type Permission } from '@shared/domain/roles'
@@ -70,13 +71,13 @@ function DocumentTypes() {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['document-types', module], queryFn: () => api<DocumentTypeDTO[]>('/document-types') })
   const [edit, setEdit] = useState<DocumentTypeDTO | 'new' | null>(null)
-  const [form, setForm] = useState({ name: '', description: '', hasExpiry: false, defaultValidityDays: '' as string, active: true, sort: 0 })
+  const [form, setForm] = useState({ name: '', description: '', hasExpiry: false, defaultValidityDays: '' as string, active: true, sort: 0, category: 'cadastro' as DocumentCategory })
   const open = (t: DocumentTypeDTO | 'new') => {
     setEdit(t)
     setForm(
       t === 'new'
-        ? { name: '', description: '', hasExpiry: false, defaultValidityDays: '', active: true, sort: (q.data?.length ?? 0) + 1 }
-        : { name: t.name, description: t.description ?? '', hasExpiry: t.hasExpiry, defaultValidityDays: t.defaultValidityDays ? String(t.defaultValidityDays) : '', active: t.active, sort: t.sort },
+        ? { name: '', description: '', hasExpiry: false, defaultValidityDays: '', active: true, sort: (q.data?.length ?? 0) + 1, category: 'cadastro' }
+        : { name: t.name, description: t.description ?? '', hasExpiry: t.hasExpiry, defaultValidityDays: t.defaultValidityDays ? String(t.defaultValidityDays) : '', active: t.active, sort: t.sort, category: t.category },
     )
   }
   const save = useMutation({
@@ -94,8 +95,13 @@ function DocumentTypes() {
   return (
     <Card>
       <CardHeader title="Tipos de documento" description="Catálogo usado pelos modelos de fornecedor." actions={<Button size="sm" variant="primary" icon={<Plus className="size-4" />} onClick={() => open('new')}>Novo tipo</Button>} />
+      {DOCUMENT_CATEGORIES.map((cat) => (
+      <div key={cat}>
+      <p className="border-t border-border-soft bg-ink-50 px-5 py-2 text-xs font-semibold uppercase tracking-wide text-text-muted">
+        {cat === 'cadastro' ? 'Documentos de cadastro' : 'Documentos de certificação'}
+      </p>
       <ul className="divide-y divide-border-soft">
-        {q.data?.map((t) => (
+        {q.data?.filter((t) => t.category === cat).map((t) => (
           <li key={t.id} className="flex items-center gap-3 px-5 py-3">
             <div className="min-w-0 flex-1">
               <p className="font-medium">
@@ -110,13 +116,24 @@ function DocumentTypes() {
           </li>
         ))}
       </ul>
+      </div>
+      ))}
       {edit && (
         <Dialog open onClose={() => setEdit(null)} title={edit === 'new' ? 'Novo tipo de documento' : 'Editar tipo de documento'} footer={<Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>Salvar</Button>}>
           <div className="space-y-3">
             <Field label="Nome" required>
               <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </Field>
-            <Field label="Descrição / orientação">
+            <Field label="Segmento" hint="Cadastro: documentos da empresa. Certificação: certificados, PSQ, ensaios, auditorias.">
+              <Select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value as DocumentCategory })}>
+                {DOCUMENT_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {DOCUMENT_CATEGORY_LABELS[c]}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Descrição / orientação" hint="Aparece para o fornecedor no ícone “i” ao lado do documento.">
               <Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={2} />
             </Field>
             <label className="flex items-center gap-2 text-sm">

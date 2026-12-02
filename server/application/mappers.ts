@@ -60,6 +60,8 @@ export function toDocument(
     replaced: !!d.replacedAt,
     uauAttachedAt: iso(d.uauAttachedAt),
     createdAt: d.createdAt.toISOString(),
+    notApplicable: d.notApplicable,
+    naJustification: d.naJustification,
   }
 }
 
@@ -109,6 +111,9 @@ export function toModel(
         defaultValidityDays: type.defaultValidityDays,
         required: req.required,
         instructions: req.instructions,
+        category: type.category,
+        allowNa: req.allowNa,
+        alternativeOfTypeId: req.alternativeOfTypeId,
       })),
   }
 }

@@ -5,7 +5,6 @@
 export const SCORE_MIN = 1
 export const SCORE_MAX = 10
 
-export const SCORE_LABELS: Record<number, string> = { 1: 'Péssimo', 2: 'Péssimo', 3: 'Ruim', 4: 'Ruim', 5: 'Regular', 6: 'Regular', 7: 'Bom', 8: 'Bom', 9: 'Ótimo', 10: 'Ótimo' }
 
 export interface CriterionLike {
   id: string
@@ -25,17 +24,17 @@ export function weightedAverage(criteria: CriterionLike[], scores: Record<string
   return weights ? Math.round((sum / weights) * 100) / 100 : null
 }
 
-export type ScoreBand = 'otimo' | 'bom' | 'atencao' | 'critico'
+/** Faixas da nota (critério ou média): ruim < 5, regular de 5 a < 8, bom a partir de 8. */
+export type ScoreBand = 'ruim' | 'regular' | 'bom'
 
 export function scoreBand(avg: number | null): ScoreBand | null {
   if (avg === null) return null
-  if (avg >= 9) return 'otimo'
-  if (avg >= 7) return 'bom'
-  if (avg >= 5) return 'atencao'
-  return 'critico'
+  if (avg >= 8) return 'bom'
+  if (avg >= 5) return 'regular'
+  return 'ruim'
 }
 
-export const BAND_LABELS: Record<ScoreBand, string> = { otimo: 'Ótimo', bom: 'Bom', atencao: 'Atenção', critico: 'Crítico' }
+export const BAND_LABELS: Record<ScoreBand, string> = { ruim: 'Ruim', regular: 'Regular', bom: 'Bom' }
 
 // ----------------------------------------------------------------------------- médias mensal e geral
 

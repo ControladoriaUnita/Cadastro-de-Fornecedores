@@ -504,7 +504,7 @@ describe('fluxo de cadastro (banco em memória)', () => {
       await expect(settingsUC.saveUser(pfAdmin, null, { fullName: 'X', email: 'x@t.com', roles: ['dev-pf'], active: true })).rejects.toMatchObject({ status: 403 })
 
       // tipos de documento: cada módulo com a sua lista
-      pfType = (await settingsUC.saveDocumentType(pfAdmin, null, { name: 'RG ou CNH', description: null, hasExpiry: false, active: true, sort: 0 }))!
+      pfType = (await settingsUC.saveDocumentType(pfAdmin, null, { name: 'RG ou CNH', description: null, hasExpiry: false, active: true, sort: 0, category: 'cadastro' }))!
       expect((await settingsUC.listDocumentTypes(pfAdmin)).map((t) => t.name)).toEqual(['RG ou CNH'])
       expect((await settingsUC.listDocumentTypes(await staff(users.analista, 'pj'))).some((t) => t.name === 'RG ou CNH')).toBe(false)
       // modelo do PF só aceita tipo do PF e pessoa física

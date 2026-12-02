@@ -151,9 +151,44 @@ export async function saveDocument(db: Db, storage: FileStorage, input: UploadIn
   return toDocument(doc!, type.name, null, now)
 }
 
+/** "Não se aplica": registro sem arquivo, com justificativa, que passa pela mesma conferência. */
+export async function saveNotApplicable(
+  db: Db,
+  input: { supplierId: string; requestId: string | null; documentTypeId: string; justification: string; uploadedBy: 'supplier' | 'user'; userId: string | null; allowedTypeIds: string[] },
+  now: Date,
+) {
+  if (!input.allowedTypeIds.includes(input.documentTypeId)) {
+    throw new AppError('NA_NOT_ALLOWED', 'Este documento não aceita "Não se aplica" neste cadastro.', 422)
+  }
+  const [type] = await db.select().from(documentTypes).where(eq(documentTypes.id, input.documentTypeId))
+  if (!type || !type.active) throw notFound('Tipo de documento')
+  await db
+    .update(documents)
+    .set({ replacedAt: now })
+    .where(and(eq(documents.supplierId, input.supplierId), eq(documents.documentTypeId, input.documentTypeId), isNull(documents.replacedAt)))
+  const [doc] = await db
+    .insert(documents)
+    .values({
+      supplierId: input.supplierId,
+      requestId: input.requestId,
+      documentTypeId: input.documentTypeId,
+      fileName: 'Não se aplica',
+      mime: '',
+      size: 0,
+      storageKey: '',
+      sha256: '',
+      uploadedBy: input.uploadedBy,
+      uploadedByUserId: input.userId,
+      notApplicable: true,
+      naJustification: input.justification,
+    })
+    .returning()
+  return toDocument(doc!, type.name, null, now)
+}
+
 export async function readDocumentFile(db: Db, storage: FileStorage, documentId: string, supplierId?: string) {
   const [doc] = await db.select().from(documents).where(eq(documents.id, documentId))
-  if (!doc || (supplierId && doc.supplierId !== supplierId)) throw notFound('Documento')
+  if (!doc || (supplierId && doc.supplierId !== supplierId) || doc.notApplicable) throw notFound('Documento')
   return { doc, data: await storage.get(doc.storageKey) }
 }
 

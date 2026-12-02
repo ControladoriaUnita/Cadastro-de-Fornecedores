@@ -67,7 +67,7 @@ async function approvedDocuments(deps: UseCaseDeps, supplierId: string) {
   return deps.db
     .select()
     .from(documents)
-    .where(and(eq(documents.supplierId, supplierId), eq(documents.reviewStatus, 'aprovado'), isNull(documents.replacedAt)))
+    .where(and(eq(documents.supplierId, supplierId), eq(documents.reviewStatus, 'aprovado'), eq(documents.notApplicable, false), isNull(documents.replacedAt)))
 }
 
 export async function uauPreview(deps: UseCaseDeps, requestId: string): Promise<UauPreviewDTO & { blockers: string[] }> {

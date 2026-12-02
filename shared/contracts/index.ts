@@ -4,7 +4,7 @@
  */
 import { z } from 'zod'
 import { onlyDigits, personKindOf } from '../domain/document-number'
-import type { ExpiryState, ReviewStatus } from '../domain/documents'
+import { DOCUMENT_CATEGORIES, type DocumentCategory, type ExpiryState, type ReviewStatus } from '../domain/documents'
 import type { RequestAction } from '../domain/request/workflow'
 import { URGENCIES, type RequestStatus, type Urgency } from '../domain/request/status'
 import { SCORE_MAX, SCORE_MIN, type SupplierScores } from '../domain/evaluation'
@@ -71,6 +71,7 @@ export interface DocumentTypeDTO {
   defaultValidityDays: number | null
   active: boolean
   sort: number
+  category: DocumentCategory
 }
 
 export const documentTypeSchema = z.object({
@@ -80,6 +81,7 @@ export const documentTypeSchema = z.object({
   defaultValidityDays: z.number().int().min(1).max(3650).nullable().optional(),
   active: z.boolean().default(true),
   sort: z.number().int().default(0),
+  category: z.enum(DOCUMENT_CATEGORIES).default('cadastro'),
 })
 
 export interface RequirementDTO {
@@ -90,6 +92,11 @@ export interface RequirementDTO {
   defaultValidityDays: number | null
   required: boolean
   instructions: string | null
+  category: DocumentCategory
+  /** O fornecedor pode marcar "Não se aplica" com justificativa */
+  allowNa: boolean
+  /** Documento principal que este item substitui (pacote alternativo) */
+  alternativeOfTypeId: string | null
 }
 
 export interface ModelDTO {
@@ -114,6 +121,8 @@ export const modelSchema = z.object({
         documentTypeId: z.string().uuid(),
         required: z.boolean(),
         instructions: z.string().trim().max(300).nullable().optional(),
+        allowNa: z.boolean().default(false),
+        alternativeOfTypeId: z.string().uuid().nullable().optional(),
       }),
     )
     .max(40),
@@ -340,7 +349,15 @@ export interface DocumentDTO {
   replaced: boolean
   uauAttachedAt: string | null
   createdAt: string
+  /** "Não se aplica" (sem arquivo) */
+  notApplicable: boolean
+  naJustification: string | null
 }
+
+export const notApplicableSchema = z.object({
+  documentTypeId: z.string().uuid(),
+  justification: z.string().trim().min(5, 'Explique por que o documento não se aplica').max(500),
+})
 
 export const reviewDocumentSchema = z.object({
   status: z.enum(['aprovado', 'reprovado']),

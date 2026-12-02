@@ -86,6 +86,13 @@ export async function saveModel(deps: UseCaseDeps, id: string | null, input: z.i
   // Módulos independentes: o modelo é do tipo de pessoa do módulo e usa só os tipos de documento dele
   const module = currentModule(deps)
   if (input.personKind !== MODULE_INFO[module].personKind) throw new AppError('WRONG_MODULE', `Modelos deste módulo são de ${MODULE_INFO[module].documentLabel}.`, 422)
+  for (const r of input.requirements) {
+    if (!r.alternativeOfTypeId) continue
+    const main = input.requirements.find((x) => x.documentTypeId === r.alternativeOfTypeId)
+    if (!main || main.alternativeOfTypeId || r.alternativeOfTypeId === r.documentTypeId) {
+      throw new AppError('INVALID_ALTERNATIVE', 'A alternativa precisa apontar para um documento principal deste modelo.', 422)
+    }
+  }
   if (ids.length) {
     const own = await deps.db.select({ id: documentTypes.id }).from(documentTypes).where(eq(documentTypes.module, module))
     if (ids.some((x) => !own.some((o) => o.id === x))) throw new AppError('WRONG_MODULE', 'Use só tipos de documento deste módulo.', 422)
@@ -113,6 +120,8 @@ export async function saveModel(deps: UseCaseDeps, id: string | null, input: z.i
         documentTypeId: r.documentTypeId,
         required: r.required,
         instructions: r.instructions ?? null,
+        allowNa: r.allowNa,
+        alternativeOfTypeId: r.alternativeOfTypeId ?? null,
         sort: i,
       })),
     )

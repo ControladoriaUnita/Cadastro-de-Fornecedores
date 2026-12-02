@@ -65,6 +65,8 @@ export const documentTypes = pgTable('document_types', {
   sort: integer('sort').notNull().default(0),
   /** Módulo dono do tipo (cada módulo tem a sua lista no Painel dev) */
   module: text('module').notNull().default('pj'),
+  /** Segmentação: documento de cadastro ou de certificação */
+  category: text('category').$type<'cadastro' | 'certificacao'>().notNull().default('cadastro'),
   createdAt: createdAt(),
 })
 
@@ -90,6 +92,14 @@ export const modelRequirements = pgTable(
     required: boolean('required').notNull().default(true),
     instructions: text('instructions'),
     sort: integer('sort').notNull().default(0),
+    /** O fornecedor pode marcar "Não se aplica" (com justificativa) em vez de anexar */
+    allowNa: boolean('allow_na').notNull().default(false),
+    /**
+     * Alternativa: este documento substitui o documento principal (tipo informado aqui) para quem
+     * não o possui (ex.: relatório de auditoria no lugar da certificação). Em alternativas,
+     * "required" diz se o item é obrigatório dentro do pacote alternativo.
+     */
+    alternativeOfTypeId: uuid('alternative_of_type_id').references(() => documentTypes.id),
   },
   (t) => [uniqueIndex('model_requirements_unique').on(t.modelId, t.documentTypeId)],
 )
@@ -258,6 +268,9 @@ export const documents = pgTable(
     /** Substituído por um envio mais novo do mesmo tipo */
     replacedAt: timestamp('replaced_at', { withTimezone: true }),
     uauAttachedAt: timestamp('uau_attached_at', { withTimezone: true }),
+    /** "Não se aplica": registro sem arquivo; a justificativa fica em naJustification */
+    notApplicable: boolean('not_applicable').notNull().default(false),
+    naJustification: text('na_justification'),
     createdAt: createdAt(),
   },
   (t) => [index('documents_supplier_idx').on(t.supplierId), index('documents_expires_idx').on(t.expiresAt)],

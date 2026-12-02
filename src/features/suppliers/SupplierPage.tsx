@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Star } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import type { ModelDTO, SupplierFullDTO } from '@shared/contracts'
 import { monthLabel, scoreBand } from '@shared/domain/evaluation'
 import { MODULE_INFO, moduleOfKind } from '@shared/domain/modules'
@@ -23,6 +23,7 @@ import { api, errorMessage } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { formatDate, formatDocument, formatScore } from '@/utils/format'
 import { cn } from '@/utils/cn'
+import { BAND_CHIP, BAND_TEXT, ScoreChip } from '@/components/domain/ScoreBand'
 
 type Tab = 'profile' | 'docs' | 'risk' | 'evaluations' | 'requests' | 'company'
 
@@ -139,7 +140,7 @@ export default function SupplierPage() {
                       return (
                         <li key={m.month} className="rounded-control border border-border-soft px-2 py-1.5 text-center">
                           <p className="text-xs text-text-muted">{monthLabel(m.month)}</p>
-                          <p className={cn('tabular text-sm font-semibold', band === 'critico' && 'text-error', band === 'atencao' && 'text-warning', m.average === null && 'font-normal text-ink-400')}>
+                          <p className={cn('tabular text-sm font-semibold', band && BAND_TEXT[band], m.average === null && 'font-normal text-ink-400')}>
                             {m.average === null ? '—' : formatScore(m.average)}
                           </p>
                           <p className="text-[11px] text-text-muted">{m.count ? `${m.count} aval.` : 'sem aval.'}</p>
@@ -156,16 +157,14 @@ export default function SupplierPage() {
                           {e.workName}
                           {e.reference && <span className="text-text-muted"> · {e.reference}</span>}
                         </p>
-                        <span className="inline-flex items-center gap-1 font-semibold">
-                          <Star className="size-4 fill-primary text-primary" /> {formatScore(e.average)}
-                        </span>
+                        <ScoreChip value={e.average} className="text-sm" />
                       </div>
                       <p className="text-xs text-text-muted">
                         {e.evaluatorName} · {formatDate(e.createdAt)}
                       </p>
                       <div className="mt-2 flex flex-wrap gap-2">
                         {Object.entries(e.scores).map(([cid, v]) => (
-                          <span key={cid} className="rounded-full bg-ink-100 px-2.5 py-0.5 text-xs text-ink-700">
+                          <span key={cid} className={cn('rounded-full border px-2.5 py-0.5 text-xs', BAND_CHIP[scoreBand(v)!])}>
                             {criterionName.get(cid) ?? 'Critério'}: <b>{v}</b>
                           </span>
                         ))}

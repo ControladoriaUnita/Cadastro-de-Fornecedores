@@ -16,6 +16,7 @@ import { api, errorMessage } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { formatDate, formatScore } from '@/utils/format'
 import { cn } from '@/utils/cn'
+import { BAND_TEXT } from '@/components/domain/ScoreBand'
 
 const RISK_BAR: Record<RiskLevel, string> = { baixo: 'bg-success', medio: 'bg-warning', alto: 'bg-error', nao_avaliado: 'bg-ink-300' }
 
@@ -27,11 +28,11 @@ function Bar({ value, max, className }: { value: number; max: number; className:
   )
 }
 
-/** Média com cor pela faixa (Ótimo/Bom/Atenção/Crítico). */
+/** Média com cor pela faixa (Ruim/Regular/Bom). */
 function Score({ value, count, muted }: { value: number | null; count: number; muted?: boolean }) {
   const band = scoreBand(value)
   return (
-    <span className={cn('tabular text-sm', muted ? 'text-ink-700' : 'font-semibold', band === 'critico' && 'text-error', band === 'atencao' && 'text-warning')}>
+    <span className={cn('tabular text-sm', muted ? 'text-ink-700' : 'font-semibold', band && BAND_TEXT[band])}>
       {value === null ? '—' : formatScore(value)} <span className="text-xs font-normal text-text-muted">({count})</span>
     </span>
   )
@@ -49,7 +50,7 @@ function RatedCard({ title, description, items, empty, warn }: { title: string; 
           </div>
           <ul className="divide-y divide-border-soft">
             {items.map((x) => (
-              <li key={x.supplierId} className={cn('flex items-center gap-3 px-5 py-3', warn && (scoreBand(x.overall) === 'critico' || scoreBand(x.overall) === 'atencao') && 'bg-warning-soft/40')}>
+              <li key={x.supplierId} className={cn('flex items-center gap-3 px-5 py-3', warn && scoreBand(x.overall) === 'ruim' && 'bg-warning-soft/40')}>
                 <Link to={PATHS.supplier(x.supplierId)} className="min-w-0 flex-1 truncate text-sm font-medium hover:text-primary">
                   {x.supplierName}
                 </Link>
