@@ -14,7 +14,7 @@ interface PendingItem {
 
 /** Documentos aprovados (e o formulário de qualificação) que ainda não chegaram ao UAU. */
 export function pendingUauAttachments(d: RequestDetailDTO): PendingItem[] {
-  const docs = d.documents.filter((doc) => doc.reviewStatus === 'aprovado' && !doc.replaced && !doc.uauAttachedAt)
+  const docs = d.documents.filter((doc) => doc.reviewStatus === 'aprovado' && !doc.notApplicable && !doc.replaced && !doc.uauAttachedAt)
   const items = docs.map((doc) => ({ id: doc.id, label: `${doc.documentTypeName} · ${doc.fileName}` }))
   if (d.qualification.complete && !d.qualification.uauAttachedAt) items.push({ id: 'qualificacao', label: 'Formulário de qualificação (PDF)' })
   return items

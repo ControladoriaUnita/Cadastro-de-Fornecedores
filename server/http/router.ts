@@ -23,6 +23,7 @@ import {
   uauSyncSchema,
   inviteSchema,
   modelSchema,
+  notApplicableSchema,
   optionalCommentSchema,
   portalCodeSchema,
   portalProfileSchema,
@@ -305,6 +306,7 @@ pub('GET', '/portal/cep/:cep', async (c) => {
 portalRoute('GET', '/portal/me', (deps, inviteId) => portal.portalData(deps, inviteId))
 portalRoute('PUT', '/portal/me/profile', async (deps, inviteId, c) => portal.saveProfile(deps, inviteId, parse(portalProfileSchema, await c.json()).profile))
 portalRoute('POST', '/portal/me/documents', async (deps, inviteId, c) => portal.portalUpload(deps, inviteId, await uploadForm(c)))
+portalRoute('POST', '/portal/me/documents/not-applicable', async (deps, inviteId, c) => portal.portalNotApplicable(deps, inviteId, parse(notApplicableSchema, await c.json())))
 portalRoute('POST', '/portal/me/submit', (deps, inviteId) => portal.portalSubmit(deps, inviteId))
 portalRoute('GET', '/portal/me/documents/:id/file', async (deps, inviteId, c) => {
   const { doc, data } = await portal.portalDownload(deps, inviteId, id(c))

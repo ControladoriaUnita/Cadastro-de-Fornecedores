@@ -20,7 +20,7 @@ import { AppError, notFound } from '../context'
 import { moduleOfKind } from '../../../shared/domain/modules'
 import { notifyPermission, notifyRequester } from '../notifications'
 import type { PortalDeps } from '../ports'
-import { loadDocuments, loadModel, readDocumentFile, recordEvent, saveDocument } from '../shared'
+import { loadDocuments, loadModel, readDocumentFile, recordEvent, saveDocument, saveNotApplicable } from '../shared'
 
 const { invites, requestEvents, requests, suppliers } = schema
 
@@ -195,6 +195,32 @@ export async function portalUpload(deps: PortalDeps, inviteId: string, form: { f
     actorLabel: portalActor(s.personKind),
     kind: 'document_uploaded',
     payload: { documentId: doc.id, fileName: doc.fileName, type: doc.documentTypeName },
+  })
+  return portalData(deps, inviteId)
+}
+
+export async function portalNotApplicable(deps: PortalDeps, inviteId: string, input: { documentTypeId: string; justification: string }) {
+  const { request: r, supplier: s } = await editable(deps, inviteId)
+  const model = await loadModel(deps.db, r.modelId!)
+  const doc = await saveNotApplicable(
+    deps.db,
+    {
+      supplierId: s.id,
+      requestId: r.id,
+      documentTypeId: input.documentTypeId,
+      justification: input.justification,
+      uploadedBy: 'supplier',
+      userId: null,
+      allowedTypeIds: model.requirements.filter((q) => q.allowNa).map((q) => q.documentTypeId),
+    },
+    deps.now(),
+  )
+  await recordEvent(deps.db, {
+    requestId: r.id,
+    actorId: null,
+    actorLabel: portalActor(s.personKind),
+    kind: 'document_not_applicable',
+    payload: { documentId: doc.id, type: doc.documentTypeName, justification: input.justification },
   })
   return portalData(deps, inviteId)
 }

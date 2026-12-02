@@ -228,7 +228,7 @@ async function uauPendingFor(deps: UseCaseDeps, supplierId: string, docs: Docume
   }
   return {
     hasUauRequest: inUau.length > 0,
-    documents: docs.filter((d) => d.reviewStatus === 'aprovado' && !d.replaced && !d.uauAttachedAt).map((d) => ({ id: d.id, label: `${d.documentTypeName} · ${d.fileName}` })),
+    documents: docs.filter((d) => d.reviewStatus === 'aprovado' && !d.notApplicable && !d.replaced && !d.uauAttachedAt).map((d) => ({ id: d.id, label: `${d.documentTypeName} · ${d.fileName}` })),
     forms,
   }
 }

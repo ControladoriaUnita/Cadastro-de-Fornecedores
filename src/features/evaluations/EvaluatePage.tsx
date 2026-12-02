@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Search, Star } from 'lucide-react'
+import { ClipboardCheck, Search } from 'lucide-react'
 import type { EvaluableSupplierDTO, MyEvaluationDTO } from '@shared/contracts'
-import { scoreBand } from '@shared/domain/evaluation'
 import { EvaluationDialog } from '@/components/domain/EvaluationDialog'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Alert, Button, Card, CardHeader, EmptyState, Input, Skeleton, Spinner } from '@/components/ui'
 import { api, errorMessage } from '@/lib/api'
-import { cn } from '@/utils/cn'
-import { formatDate, formatDocument, formatScore } from '@/utils/format'
+import { ScoreChip } from '@/components/domain/ScoreBand'
+import { formatDate, formatDocument } from '@/utils/format'
 
 /**
  * Tela "Avaliar" (principalmente para a Obra): busca um fornecedor homologado e dá as notas.
@@ -72,7 +71,7 @@ export default function EvaluatePage() {
                       <Button
                         size="sm"
                         variant="primary"
-                        icon={<Star className="size-4" />}
+                        icon={<ClipboardCheck className="size-4" />}
                         onClick={() => {
                           setSaved(null)
                           setTarget(s)
@@ -101,7 +100,6 @@ export default function EvaluatePage() {
           ) : mine.data?.length ? (
             <ul className="divide-y divide-border-soft">
               {mine.data.map((e) => {
-                const band = scoreBand(e.average)
                 return (
                   <li key={e.id} className="flex items-center justify-between gap-3 px-5 py-3">
                     <div className="min-w-0">
@@ -111,9 +109,7 @@ export default function EvaluatePage() {
                         {e.reference && ` · ${e.reference}`} · {formatDate(e.createdAt)}
                       </p>
                     </div>
-                    <span className={cn('tabular inline-flex shrink-0 items-center gap-1 text-sm font-semibold', band === 'critico' && 'text-error', band === 'atencao' && 'text-warning')}>
-                      <Star className="size-3.5 fill-primary text-primary" aria-hidden /> {e.average === null ? '—' : formatScore(e.average)}
-                    </span>
+<ScoreChip value={e.average} className="shrink-0" />
                   </li>
                 )
               })}

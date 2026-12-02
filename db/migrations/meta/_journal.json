@@ -64,6 +64,13 @@
       "when": 1795458518842,
       "tag": "0008_cargo_por_modulo",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796219998114,
+      "tag": "0009_certificacao",
+      "breakpoints": true
     }
   ]
 }

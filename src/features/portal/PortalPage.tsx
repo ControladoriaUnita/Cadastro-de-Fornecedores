@@ -436,6 +436,12 @@ export default function PortalPage() {
                   ? async (v: UploadValues) => setData(await upload<PortalDataDTO>('/portal/me/documents', { file: v.file, documentTypeId: v.documentTypeId, issuedAt: v.issuedAt, expiresAt: v.expiresAt }))
                   : undefined
               }
+              onNotApplicable={
+                d.canEdit
+                  ? async (documentTypeId, justification) =>
+                      setData(await api<PortalDataDTO>('/portal/me/documents/not-applicable', { method: 'POST', body: { documentTypeId, justification } }))
+                  : undefined
+              }
             />
           </CardBody>
         </Card>

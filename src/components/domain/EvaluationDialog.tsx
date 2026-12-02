@@ -1,24 +1,37 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Star } from 'lucide-react'
 import type { CriterionDTO, EvaluationDTO } from '@shared/contracts'
-import { SCORE_LABELS, SCORE_MAX, weightedAverage } from '@shared/domain/evaluation'
+import { BAND_LABELS, SCORE_MAX, scoreBand, weightedAverage } from '@shared/domain/evaluation'
+import { BAND_SOLID, ScoreChip } from '@/components/domain/ScoreBand'
 import { Alert, Button, Dialog, Field, Input, Skeleton, Textarea } from '@/components/ui'
 import { api, errorMessage } from '@/lib/api'
 import { WorkSelect } from '@/components/domain/WorkSelect'
 import { cn } from '@/utils/cn'
-import { formatScore } from '@/utils/format'
 
-/** Formulário de avaliação (notas de 1 a 10 por critério), usado na ficha e na tela "Avaliar". */
-function Stars({ value, onChange, label }: { value: number; onChange: (v: number) => void; label: string }) {
+/** Notas de 1 a 10 por critério, coloridas pela faixa (ruim / regular / bom). */
+function ScorePicker({ value, onChange, label }: { value: number; onChange: (v: number) => void; label: string }) {
   return (
-    <div className="flex items-center gap-1" role="radiogroup" aria-label={label}>
-      {Array.from({ length: SCORE_MAX }, (_, i) => i + 1).map((n) => (
-        <button key={n} type="button" role="radio" aria-checked={value === n} aria-label={`${n} — ${SCORE_LABELS[n]}`} onClick={() => onChange(n)} className="rounded p-0.5">
-          <Star className={cn('size-6 transition', n <= value ? 'fill-primary text-primary' : 'text-ink-300 hover:text-primary')} />
-        </button>
-      ))}
-      <span className="ml-2 w-16 text-xs text-text-muted">{value ? SCORE_LABELS[value] : ''}</span>
+    <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label={label}>
+      {Array.from({ length: SCORE_MAX }, (_, i) => i + 1).map((n) => {
+        const b = scoreBand(n)!
+        return (
+          <button
+            key={n}
+            type="button"
+            role="radio"
+            aria-checked={value === n}
+            aria-label={`${n} — ${BAND_LABELS[b]}`}
+            onClick={() => onChange(n)}
+            className={cn(
+              'tabular size-8 rounded-md border text-sm font-medium transition',
+              value === n ? cn(BAND_SOLID[b], 'border-transparent') : 'border-border text-ink-700 hover:border-ink-400',
+            )}
+          >
+            {n}
+          </button>
+        )
+      })}
+      <span className="ml-1 w-24">{value ? <ScoreChip value={value} /> : null}</span>
     </div>
   )
 }
@@ -57,7 +70,7 @@ export function EvaluationDialog({ supplierId, supplierName, onClose, onSaved }:
             Cancelar
           </Button>
           <Button variant="primary" disabled={!complete} loading={m.isPending} onClick={() => m.mutate()}>
-            Salvar avaliação {avg !== null && `(${formatScore(avg)})`}
+            Salvar avaliação
           </Button>
         </>
       }
@@ -82,10 +95,16 @@ export function EvaluationDialog({ supplierId, supplierName, onClose, onSaved }:
                 </p>
                 {c.description && <p className="text-xs text-text-muted">{c.description}</p>}
               </div>
-              <Stars value={scores[c.id] ?? 0} onChange={(v) => setScores((s) => ({ ...s, [c.id]: v }))} label={c.name} />
+              <ScorePicker value={scores[c.id] ?? 0} onChange={(v) => setScores((s) => ({ ...s, [c.id]: v }))} label={c.name} />
             </li>
           ))}
         </ul>
+        {avg !== null && (
+          <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
+            <span className="text-sm font-medium text-text">Nota final</span>
+            <ScoreChip value={avg} className="text-sm" />
+          </div>
+        )}
         <Field label="Comentário">
           <Textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={3} />
         </Field>

@@ -92,7 +92,7 @@ export async function listRequests(deps: UseCaseDeps, scope: 'mine' | 'all', mod
   const reqs = !modelIds.length ? [] : await deps.db
     .select({ modelId: schema.modelRequirements.modelId, typeId: schema.modelRequirements.documentTypeId })
     .from(schema.modelRequirements)
-    .where(and(inArray(schema.modelRequirements.modelId, modelIds), eq(schema.modelRequirements.required, true)))
+    .where(and(inArray(schema.modelRequirements.modelId, modelIds), eq(schema.modelRequirements.required, true), isNull(schema.modelRequirements.alternativeOfTypeId)))
   const docs = await deps.db
     .select({ supplierId: documents.supplierId, typeId: documents.documentTypeId, status: documents.reviewStatus })
     .from(documents)
