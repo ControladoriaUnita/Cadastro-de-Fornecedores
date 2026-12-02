@@ -7,7 +7,7 @@ import { onlyDigits, personKindOf } from '../domain/document-number'
 import { DOCUMENT_CATEGORIES, type DocumentCategory, type ExpiryState, type ReviewStatus } from '../domain/documents'
 import type { RequestAction } from '../domain/request/workflow'
 import { URGENCIES, type RequestStatus, type Urgency } from '../domain/request/status'
-import { SCORE_MAX, SCORE_MIN, type SupplierScores } from '../domain/evaluation'
+import { SCORE_MAX, SCORE_MIN, type PerformanceStatus, type SupplierScores } from '../domain/evaluation'
 import { MODULES, type Module } from '../domain/modules'
 import { QUALIFICATION_ANSWERS, type QualificationItem } from '../domain/qualification'
 import { RISK_RULE_KEYS, RISK_SEVERITIES, type RiskFinding, type RiskLevel, type RiskRuleDefinition, type RiskSeverity } from '../domain/risk'
@@ -97,6 +97,10 @@ export interface RequirementDTO {
   allowNa: boolean
   /** Documento principal que este item substitui (pacote alternativo) */
   alternativeOfTypeId: string | null
+  /** Aceita vários arquivos (cada envio soma) */
+  multiple: boolean
+  /** Categoria de atuação que exige o item; null = exigido pelo modelo */
+  group: string | null
 }
 
 export interface ModelDTO {
@@ -352,6 +356,8 @@ export interface DocumentDTO {
   /** "Não se aplica" (sem arquivo) */
   notApplicable: boolean
   naJustification: string | null
+  /** Documento de um item de lista das categorias (ex.: "frota:<id>") */
+  itemKey: string | null
 }
 
 export const notApplicableSchema = z.object({
@@ -417,6 +423,9 @@ export interface RequestDetailDTO {
   qualification: QualificationDTO
   documents: DocumentDTO[]
   checklist: ChecklistDTO
+  /** O que falta nas categorias de atuação (seleção, campos, listas) */
+  categoryIssues: string[]
+  itemTypes: ItemTypeDTO[]
   latestRisk: RiskCheckDTO | null
   invite: InviteDTO | null
   events: EventDTO[]
@@ -485,6 +494,12 @@ export interface SupplierDetailDTO {
   uauCodPes: number | null
   uauSyncedAt: string | null
   source: 'app' | 'uau'
+  /** Categorias de atuação marcadas */
+  categories: string[]
+  categoryData: Record<string, unknown>
+  /** Escalonamento por nota baixa */
+  performanceStatus: PerformanceStatus
+  lowScoreCount: number
   createdAt: string
   updatedAt: string
 }
@@ -620,6 +635,22 @@ export interface PortalDataDTO {
   requirements: RequirementDTO[]
   documents: DocumentDTO[]
   submittedAt: string | null
+  /** Categorias de atuação (só PJ) */
+  categories: string[]
+  categoryData: Record<string, unknown>
+  /** O que falta nas categorias (seleção, campos, listas) */
+  categoryIssues: string[]
+  /** Tipos de documento dos itens de lista (frota, destinos) */
+  itemTypes: ItemTypeDTO[]
+}
+
+export interface ItemTypeDTO {
+  documentTypeId: string
+  name: string
+  description: string | null
+  hasExpiry: boolean
+  defaultValidityDays: number | null
+  multiple: boolean
 }
 
 export const portalProfileSchema = z.object({ profile: z.record(z.unknown()) })

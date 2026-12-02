@@ -15,6 +15,7 @@ import { ACCOUNT_TYPES, MARITAL_STATUSES, PIX_TYPES, SEXES, supplierProfileSchem
 import logo from '@/assets/brand/logo-unita.png'
 import logoWhite from '@/assets/brand/logo-unita-white.png'
 import { DocumentList, type UploadValues } from '@/components/domain/DocumentList'
+import { CategoriesSection } from '@/components/domain/CategoriesSection'
 import { Alert, Button, Card, CardBody, CardHeader, Field, Input, Select, Skeleton, Spinner } from '@/components/ui'
 import { api, ApiError, errorMessage, upload } from '@/lib/api'
 import { formatDateTime, formatDocument } from '@/utils/format'
@@ -326,6 +327,7 @@ function ProfileForm({ data, onSaved }: { data: PortalDataDTO; onSaved: (d: Port
 function SubmitBar({ data, profile, valid, onTouched, onSaved }: { data: PortalDataDTO; profile: Profile; valid: boolean; onTouched: () => void; onSaved: (d: PortalDataDTO) => void }) {
   const check = documentChecklist(data.requirements, data.documents)
   const missing = check.missing.length + check.rejected.length
+  const catIssues = data.categoryIssues.length
   const submit = useMutation({
     mutationFn: async () => {
       await api('/portal/me/profile', { method: 'PUT', body: { profile } })
@@ -337,7 +339,13 @@ function SubmitBar({ data, profile, valid, onTouched, onSaved }: { data: PortalD
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-primary/30 bg-primary-soft px-4 py-3">
       <p className="text-sm text-ink-700">
-        {!valid ? 'Complete os campos obrigatórios.' : missing ? `Falta(m) ${missing} documento(s) obrigatório(s) na seção 2.` : 'Tudo pronto para enviar.'}
+        {!valid
+          ? 'Complete os campos obrigatórios.'
+          : catIssues
+            ? `Há ${catIssues} pendência(s) nas categorias de atuação (seção 2).`
+            : missing
+              ? `Falta(m) ${missing} documento(s) obrigatório(s) na seção ${data.personKind === 'PJ' ? 3 : 2}.`
+              : 'Tudo pronto para enviar.'}
       </p>
       <Button
         variant="primary"
@@ -424,8 +432,31 @@ export default function PortalPage() {
 
         <ProfileForm data={d} onSaved={setData} />
 
+        {d.personKind === 'PJ' && (
+          <Card>
+            <CardHeader title="2. Categorias de atuação" description="Marque uma ou mais categorias. Elas definem os documentos e informações exigidos na seção 3." />
+            <CardBody>
+              <CategoriesSection
+                categories={d.categories}
+                categoryData={d.categoryData}
+                documents={d.documents}
+                issues={d.categoryIssues}
+                itemTypes={d.itemTypes}
+                fileUrl={(doc) => `/api/portal/me/documents/${doc.id}/file`}
+                onSave={d.canEdit ? async (categories, categoryData) => setData(await api<PortalDataDTO>('/portal/me/categories', { method: 'PUT', body: { categories, categoryData } })) : undefined}
+                onUpload={
+                  d.canEdit
+                    ? async (v: UploadValues) =>
+                        setData(await upload<PortalDataDTO>('/portal/me/documents', { file: v.file, documentTypeId: v.documentTypeId, issuedAt: v.issuedAt, expiresAt: v.expiresAt, itemKey: v.itemKey ?? null }))
+                    : undefined
+                }
+              />
+            </CardBody>
+          </Card>
+        )}
+
         <Card>
-          <CardHeader title="2. Documentos" description="Envie PDF ou imagem legível. Cada envio substitui o anterior do mesmo tipo." />
+          <CardHeader title={d.personKind === 'PJ' ? '3. Documentos' : '2. Documentos'} description="Envie PDF ou imagem legível. Cada envio substitui o anterior do mesmo tipo (exceto onde aceita vários arquivos)." />
           <CardBody>
             <DocumentList
               requirements={d.requirements}

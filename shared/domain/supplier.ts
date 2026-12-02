@@ -4,11 +4,13 @@
 import { z } from 'zod'
 import { isValidCnpj, isValidCpf, onlyDigits } from './document-number'
 
-export const SUPPLIER_STATUSES = ['em_cadastro', 'homologado', 'bloqueado', 'inativo'] as const
+export const SUPPLIER_STATUSES = ['em_cadastro', 'homologado', 'pendente_atualizacao', 'bloqueado', 'inativo'] as const
 export type SupplierStatus = (typeof SUPPLIER_STATUSES)[number]
 export const SUPPLIER_STATUS_LABELS: Record<SupplierStatus, string> = {
   em_cadastro: 'Em cadastro',
   homologado: 'Homologado',
+  /** Homologado com documento vencido (rotina diária de vencimentos) */
+  pendente_atualizacao: 'Pendente de atualização',
   bloqueado: 'Bloqueado',
   inativo: 'Inativo',
 }

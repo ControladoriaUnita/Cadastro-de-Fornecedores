@@ -9,6 +9,7 @@ import { and, desc, eq } from 'drizzle-orm'
 import type { CompanyDTO, PortalDataDTO, PortalStateDTO } from '../../../shared/contracts'
 import { formatDocument } from '../../../shared/domain/document-number'
 import { documentChecklist } from '../../../shared/domain/documents'
+import { categoryIssues, itemKey as toItemKey, normalizeCategories, repeatersOf, type CategoryData } from '../../../shared/domain/categories'
 import { SUPPLIER_CAN_EDIT, type RequestStatus } from '../../../shared/domain/request/status'
 import { transition } from '../../../shared/domain/request/workflow'
 import { PERMISSIONS } from '../../../shared/domain/roles'
@@ -20,7 +21,7 @@ import { AppError, notFound } from '../context'
 import { moduleOfKind } from '../../../shared/domain/modules'
 import { notifyPermission, notifyRequester } from '../notifications'
 import type { PortalDeps } from '../ports'
-import { loadDocuments, loadModel, readDocumentFile, recordEvent, saveDocument, saveNotApplicable } from '../shared'
+import { itemTypes, loadDocuments, loadModel, pjTypesByName, readDocumentFile, recordEvent, saveDocument, saveNotApplicable } from '../shared'
 
 const { invites, requestEvents, requests, suppliers } = schema
 
@@ -119,10 +120,13 @@ function prefillFromCompany(c: CompanyDTO | null, email: string | null): Record<
   }
 }
 
+/** Categorias valem só para PJ. */
+const supplierCategories = (s: { personKind: string; categories: string[] }) => (s.personKind === 'PJ' ? s.categories : [])
+
 export async function portalData(deps: PortalDeps, inviteId: string): Promise<PortalDataDTO> {
   const { invite, request: r, supplier: s } = await inviteById(deps, inviteId)
   await deps.db.update(invites).set({ lastAccessAt: deps.now() }).where(eq(invites.id, invite.id))
-  const model = await loadModel(deps.db, r.modelId!) // convite só sai com modelo definido
+  const model = await loadModel(deps.db, r.modelId!, supplierCategories(s)) // convite só sai com modelo definido
   const docs = await loadDocuments(deps.db, s.id)
   let pendingNote: string | null = null
   if (r.status === 'pendencias') {
@@ -145,8 +149,12 @@ export async function portalData(deps: PortalDeps, inviteId: string): Promise<Po
     pendingNote,
     profile: hasProfile ? s.profile : prefillFromCompany((s.receita as CompanyDTO | null) ?? null, r.contactEmail),
     requirements: model.requirements,
-    documents: docs.filter((d) => model.requirements.some((q) => q.documentTypeId === d.documentTypeId)),
+    documents: docs.filter((d) => d.itemKey || model.requirements.some((q) => q.documentTypeId === d.documentTypeId)),
     submittedAt: r.supplierSubmittedAt?.toISOString() ?? null,
+    categories: supplierCategories(s),
+    categoryData: s.categoryData,
+    categoryIssues: s.personKind === 'PJ' ? categoryIssues(s.categories, s.categoryData as CategoryData, docs) : [],
+    itemTypes: s.personKind === 'PJ' ? await itemTypes(deps.db) : [],
   }
 }
 
@@ -170,9 +178,32 @@ export async function saveProfile(deps: PortalDeps, inviteId: string, profile: R
   return portalData(deps, inviteId)
 }
 
-export async function portalUpload(deps: PortalDeps, inviteId: string, form: { file: File; documentTypeId: string; issuedAt: string | null; expiresAt: string | null }) {
+/** Categorias de atuação, campos e listas (frota, destinos) marcados pelo fornecedor PJ. */
+export async function saveCategories(deps: PortalDeps, inviteId: string, input: { categories: string[]; categoryData: CategoryData }) {
+  const { supplier: s } = await editable(deps, inviteId)
+  if (s.personKind !== 'PJ') throw new AppError('NO_CATEGORIES_PF', 'Categorias de atuação valem só para empresas.', 422)
+  const categories = normalizeCategories(input.categories)
+  await deps.db
+    .update(suppliers)
+    .set({ categories, categoryData: input.categoryData as Record<string, unknown>, updatedAt: deps.now() })
+    .where(eq(suppliers.id, s.id))
+  return portalData(deps, inviteId)
+}
+
+/** Tipos permitidos para o documento de um item de lista ("frota:<id>"): o item precisa existir. */
+async function itemTypeIds(deps: PortalDeps, s: { categories: string[]; categoryData: Record<string, unknown> }, key: string) {
+  const rep = key.split(':')[0]!
+  const repeater = repeatersOf(s.categories).find((x) => x.key === rep)
+  const items = (s.categoryData[rep] as { id: string }[] | undefined) ?? []
+  if (!repeater || !items.some((it) => toItemKey(rep, it.id) === key)) throw new AppError('INVALID_ITEM', 'Salve o item da lista antes de anexar o documento.', 422)
+  return [...(await pjTypesByName(deps.db, repeater.docs)).values()].map((t) => t.id)
+}
+
+export async function portalUpload(deps: PortalDeps, inviteId: string, form: { file: File; documentTypeId: string; issuedAt: string | null; expiresAt: string | null; itemKey?: string | null }) {
   const { request: r, supplier: s } = await editable(deps, inviteId)
-  const model = await loadModel(deps.db, r.modelId!) // convite só sai com modelo definido
+  const model = await loadModel(deps.db, r.modelId!, supplierCategories(s)) // convite só sai com modelo definido
+  const item = form.itemKey ?? null
+  const allowed = item ? await itemTypeIds(deps, s, item) : model.requirements.map((q) => q.documentTypeId)
   const doc = await saveDocument(
     deps.db,
     deps.storage,
@@ -185,7 +216,9 @@ export async function portalUpload(deps: PortalDeps, inviteId: string, form: { f
       expiresAt: form.expiresAt,
       uploadedBy: 'supplier',
       userId: null,
-      allowedTypeIds: model.requirements.map((q) => q.documentTypeId),
+      allowedTypeIds: allowed,
+      itemKey: item,
+      keepPrevious: !item && !!model.requirements.find((q) => q.documentTypeId === form.documentTypeId)?.multiple,
     },
     deps.now(),
   )
@@ -201,7 +234,7 @@ export async function portalUpload(deps: PortalDeps, inviteId: string, form: { f
 
 export async function portalNotApplicable(deps: PortalDeps, inviteId: string, input: { documentTypeId: string; justification: string }) {
   const { request: r, supplier: s } = await editable(deps, inviteId)
-  const model = await loadModel(deps.db, r.modelId!)
+  const model = await loadModel(deps.db, r.modelId!, supplierCategories(s))
   const doc = await saveNotApplicable(
     deps.db,
     {
@@ -231,9 +264,13 @@ export async function portalSubmit(deps: PortalDeps, inviteId: string) {
   if (!parsed.success) {
     throw new AppError('PROFILE_INVALID', 'Confira os dados cadastrais: há campos obrigatórios em branco ou inválidos.', 422, parsed.error.flatten())
   }
-  const model = await loadModel(deps.db, r.modelId!) // convite só sai com modelo definido
+  const model = await loadModel(deps.db, r.modelId!, supplierCategories(s)) // convite só sai com modelo definido
   const docs = await loadDocuments(deps.db, s.id)
-  const check = documentChecklist(model.requirements, docs, deps.now())
+  if (s.personKind === 'PJ') {
+    const issues = categoryIssues(s.categories, s.categoryData as CategoryData, docs)
+    if (issues.length) throw new AppError('CATEGORIES_INCOMPLETE', `Categorias de atuação: ${issues.slice(0, 5).join(' ')}${issues.length > 5 ? ` (+${issues.length - 5})` : ''}`, 422)
+  }
+  const check = documentChecklist(model.requirements, docs.filter((d) => !d.itemKey), deps.now())
   const names = (ids: string[]) => ids.map((id) => model.requirements.find((q) => q.documentTypeId === id)?.name ?? id).join(', ')
   if (check.missing.length) throw new AppError('DOCS_MISSING', `Envie os documentos obrigatórios: ${names(check.missing)}.`, 422)
   if (check.rejected.length) throw new AppError('DOCS_REJECTED', `Envie de novo os documentos reprovados: ${names(check.rejected)}.`, 422)

@@ -15,6 +15,7 @@ import type {
 import { MODULE_INFO, moduleOfKind, type Module } from '../../../shared/domain/modules'
 import { formatDocument, personKindOf } from '../../../shared/domain/document-number'
 import { documentChecklist } from '../../../shared/domain/documents'
+import { categoryIssues, type CategoryData } from '../../../shared/domain/categories'
 import { CLOSED_STATUSES, type RequestStatus, type Urgency } from '../../../shared/domain/request/status'
 import { statusLabel, terms } from '../../../shared/domain/terms'
 import { availableActions, transition, type RequestAction } from '../../../shared/domain/request/workflow'
@@ -30,7 +31,7 @@ import { appUrl, notifyAddresses, notifyPermission, notifyRequester } from '../n
 import { loadQualification } from './qualification'
 import { resolveWorkName } from './works'
 import type { UseCaseDeps } from '../ports'
-import { loadDocuments, loadModel, recordEvent, saveDocument } from '../shared'
+import { itemTypes, loadDocuments, loadModel, recordEvent, saveDocument } from '../shared'
 import { loadRiskChecks } from './suppliers'
 
 const { documents, invites, requestEvents, requests, supplierModels, suppliers, users } = schema
@@ -136,12 +137,18 @@ async function loadInvite(deps: UseCaseDeps, requestId: string, now: Date): Prom
   }
 }
 
+/** Categorias de atuação do fornecedor (só PJ). */
+async function supplierCategoryKeys(deps: UseCaseDeps, supplierId: string): Promise<string[]> {
+  const [s] = await deps.db.select({ kind: suppliers.personKind, categories: suppliers.categories }).from(suppliers).where(eq(suppliers.id, supplierId))
+  return s?.kind === 'PJ' ? s.categories : []
+}
+
 export async function getRequest(deps: UseCaseDeps, id: string): Promise<RequestDetailDTO> {
   const r = await loadRow(deps, id)
   const now = deps.ctx.now()
-  const [[s], model, docs, risk, invite, events, [requester], qualification] = await Promise.all([
+  const [[s], cats, docs, risk, invite, events, [requester], qualification] = await Promise.all([
     deps.db.select({ s: suppliers, modelName: supplierModels.name }).from(suppliers).leftJoin(supplierModels, eq(supplierModels.id, suppliers.modelId)).where(eq(suppliers.id, r.supplierId)),
-    r.modelId ? loadModel(deps.db, r.modelId) : Promise.resolve(null),
+    supplierCategoryKeys(deps, r.supplierId),
     loadDocuments(deps.db, r.supplierId),
     loadRiskChecks(deps, r.supplierId, 1),
     loadInvite(deps, r.id, now),
@@ -149,6 +156,8 @@ export async function getRequest(deps: UseCaseDeps, id: string): Promise<Request
     deps.db.select({ id: users.id, fullName: users.fullName }).from(users).where(eq(users.id, r.requesterId)),
     loadQualification(deps.db, r),
   ])
+  const model = r.modelId ? await loadModel(deps.db, r.modelId, cats) : null
+  const issues = s!.s.personKind === 'PJ' && cats.length ? categoryIssues(cats, s!.s.categoryData as CategoryData, docs) : []
   return {
     id: r.id,
     number: r.number,
@@ -169,7 +178,9 @@ export async function getRequest(deps: UseCaseDeps, id: string): Promise<Request
     model,
     qualification,
     documents: docs,
-    checklist: documentChecklist(model?.requirements ?? [], docs, now),
+    checklist: documentChecklist(model?.requirements ?? [], docs.filter((d) => !d.itemKey), now),
+    categoryIssues: issues,
+    itemTypes: cats.length ? await itemTypes(deps.db) : [],
     latestRisk: risk[0] ?? null,
     invite,
     events: events.map(toEvent),
@@ -340,6 +351,7 @@ export function approvalBlockers(detail: RequestDetailDTO): string[] {
   if (c.pendingReview.length) blockers.push(`Documentos ainda não conferidos: ${names(c.pendingReview)}.`)
   if (c.rejected.length) blockers.push(`Documentos reprovados: ${names(c.rejected)}.`)
   if (c.expired.length) blockers.push(`Documentos vencidos: ${names(c.expired)}.`)
+  if (detail.categoryIssues.length) blockers.push(`Categorias de atuação: ${detail.categoryIssues.join(' ')}`)
   const profile = supplierProfileSchema.safeParse(detail.supplier.profile)
   if (!profile.success) blockers.push(`Ficha cadastral ${t.ofPerson} incompleta ou inválida.`)
   // Pessoas Físicas/PF: sem homologação (formulário de qualificação) e sem análise de risco
@@ -412,7 +424,7 @@ export async function staffUpload(deps: UseCaseDeps, requestId: string, form: { 
   const r = await loadRow(deps, requestId)
   if (CLOSED_STATUSES.includes(r.status as RequestStatus)) throw new AppError('CLOSED', 'Solicitação encerrada.', 409)
   if (!r.modelId) throw new AppError('MODEL_REQUIRED', `Defina o modelo de ${terms(deps.ctx.module).person} antes de anexar documentos.`, 422)
-  const model = await loadModel(deps.db, r.modelId)
+  const model = await loadModel(deps.db, r.modelId, await supplierCategoryKeys(deps, r.supplierId))
   const doc = await saveDocument(
     deps.db,
     deps.storage,
@@ -426,6 +438,7 @@ export async function staffUpload(deps: UseCaseDeps, requestId: string, form: { 
       uploadedBy: 'user',
       userId: deps.ctx.actor.id,
       allowedTypeIds: model.requirements.map((q) => q.documentTypeId),
+      keepPrevious: !!model.requirements.find((q) => q.documentTypeId === form.documentTypeId)?.multiple,
     },
     deps.ctx.now(),
   )

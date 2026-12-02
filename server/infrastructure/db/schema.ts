@@ -170,6 +170,14 @@ export const suppliers = pgTable(
     uauSyncedAt: timestamp('uau_synced_at', { withTimezone: true }),
     /** app = cadastrado por aqui · uau = importado da base existente */
     source: text('source').notNull().default('app'),
+    /** Categorias de atuação marcadas (chaves de shared/domain/categories.ts) */
+    categories: text('categories').array().notNull().default(sql`'{}'::text[]`),
+    /** Campos e listas das categorias (processo ANM, declaração DOF, frota, destinos finais) */
+    categoryData: jsonb('category_data').$type<Record<string, unknown>>().notNull().default({}),
+    /** Escalonamento por nota baixa: normal · notificado · reuniao · bloqueado */
+    performanceStatus: text('performance_status').notNull().default('normal'),
+    /** Quantas avaliações com nota final abaixo de 5 */
+    lowScoreCount: integer('low_score_count').notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -271,6 +279,10 @@ export const documents = pgTable(
     /** "Não se aplica": registro sem arquivo; a justificativa fica em naJustification */
     notApplicable: boolean('not_applicable').notNull().default(false),
     naJustification: text('na_justification'),
+    /** Documento de um item de lista das categorias (ex.: "frota:<id>"); null = documento do cadastro */
+    itemKey: text('item_key'),
+    /** Quando o aviso de vencimento (30 dias) foi enviado */
+    expiryNotifiedAt: timestamp('expiry_notified_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [index('documents_supplier_idx').on(t.supplierId), index('documents_expires_idx').on(t.expiresAt)],

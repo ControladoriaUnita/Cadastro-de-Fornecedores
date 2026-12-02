@@ -45,6 +45,8 @@ import * as approval from '../application/use-cases/approval'
 import { getDashboard } from '../application/use-cases/dashboard'
 import * as dev from '../application/use-cases/dev'
 import * as portal from '../application/use-cases/portal'
+import { runExpiryRoutine } from '../application/use-cases/expiry'
+import { categoriesInputSchema } from '../../shared/domain/categories'
 import * as qualification from '../application/use-cases/qualification'
 import * as requests from '../application/use-cases/requests'
 import * as settings from '../application/use-cases/settings'
@@ -55,8 +57,8 @@ import { getDb, schema } from '../infrastructure/db/client'
 import { createMailer } from '../infrastructure/email'
 import { findCep, PublicCompanyLookup } from '../infrastructure/external/company-lookup'
 import { TransparenciaSanctions } from '../infrastructure/external/sanctions-lookup'
-import { envPresence } from '../infrastructure/env'
-import { clearCookie, PORTAL_COOKIE, readCookie, setCookie, signSession, STAFF_COOKIE, verifySession } from '../infrastructure/security'
+import { envPresence, envValue } from '../infrastructure/env'
+import { clearCookie, PORTAL_COOKIE, readCookie, safeEqualHex, setCookie, sha256, signSession, STAFF_COOKIE, verifySession } from '../infrastructure/security'
 import { getStorage } from '../infrastructure/storage'
 import { getUauGateway } from '../infrastructure/uau'
 
@@ -146,7 +148,9 @@ async function uploadForm(c: Ctx) {
   const file = f.get('file')
   if (!(file instanceof File)) throw new AppError('FILE_REQUIRED', 'Selecione um arquivo.', 422)
   const date = (k: string) => parse(isoDateOrNull, (f.get(k) as string | null) || null)
-  return { file, documentTypeId: parse(uuid, f.get('documentTypeId')), issuedAt: date('issuedAt'), expiresAt: date('expiresAt') }
+  const item = (f.get('itemKey') as string | null) || null
+  if (item && !/^(frota|destinos):[\w-]{6,40}$/.test(item)) throw new AppError('INVALID_ITEM', 'Item inválido.', 422)
+  return { file, documentTypeId: parse(uuid, f.get('documentTypeId')), issuedAt: date('issuedAt'), expiresAt: date('expiresAt'), itemKey: item }
 }
 
 /** Resposta binária (download de documento) com cabeçalhos que impedem execução no navegador. */
@@ -303,10 +307,22 @@ pub('GET', '/portal/cep/:cep', async (c) => {
 })
 
 // Portal com sessão (cookie preso ao convite)
+/**
+ * Rotina diária de vencimentos (cron da Vercel). A Vercel manda "Authorization: Bearer <CRON_SECRET>";
+ * sem CRON_SECRET configurado, a rota fica desligada.
+ */
+pub('GET', '/cron/expiry', async (c) => {
+  const secret = envValue('CRON_SECRET')
+  const got = c.req.headers.get('authorization') ?? ''
+  if (!secret || !safeEqualHex(sha256(got), sha256(`Bearer ${secret}`))) throw new AppError('UNAUTHORIZED', 'Não autorizado.', 401)
+  return runExpiryRoutine(portalDeps())
+})
+
 portalRoute('GET', '/portal/me', (deps, inviteId) => portal.portalData(deps, inviteId))
 portalRoute('PUT', '/portal/me/profile', async (deps, inviteId, c) => portal.saveProfile(deps, inviteId, parse(portalProfileSchema, await c.json()).profile))
 portalRoute('POST', '/portal/me/documents', async (deps, inviteId, c) => portal.portalUpload(deps, inviteId, await uploadForm(c)))
 portalRoute('POST', '/portal/me/documents/not-applicable', async (deps, inviteId, c) => portal.portalNotApplicable(deps, inviteId, parse(notApplicableSchema, await c.json())))
+portalRoute('PUT', '/portal/me/categories', async (deps, inviteId, c) => portal.saveCategories(deps, inviteId, parse(categoriesInputSchema, await c.json())))
 portalRoute('POST', '/portal/me/submit', (deps, inviteId) => portal.portalSubmit(deps, inviteId))
 portalRoute('GET', '/portal/me/documents/:id/file', async (deps, inviteId, c) => {
   const { doc, data } = await portal.portalDownload(deps, inviteId, id(c))
@@ -367,6 +383,7 @@ staff('POST', '/suppliers/uau-sync', async (deps, c) => suppliersUC.syncFromUau(
 staff('POST', '/suppliers/import', async (deps, c) => suppliersUC.importFromUau(deps, parse(importFromUauSchema, await c.json()).documents), undefined, 'pj')
 staff('GET', '/suppliers/:id', async (deps, c) => suppliersUC.getSupplier(deps, id(c)), undefined, bySupplier)
 staff('PATCH', '/suppliers/:id', async (deps, c) => suppliersUC.updateSupplier(deps, id(c), parse(supplierUpdateSchema, await c.json())), undefined, bySupplier)
+staff('POST', '/suppliers/:id/performance/reset', async (deps, c) => suppliersUC.resetPerformance(deps, id(c)), undefined, bySupplier)
 staff('POST', '/suppliers/:id/risk', async (deps, c) => {
   await suppliersUC.runRiskCheck(deps, id(c), null)
   return suppliersUC.getSupplier(deps, id(c))

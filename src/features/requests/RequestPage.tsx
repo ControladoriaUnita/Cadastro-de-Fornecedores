@@ -11,6 +11,7 @@ import { useModule, useShowModule } from '@/app/module'
 import { MODULE_PATHS, PATHS } from '@/app/navigation'
 import { CompanyCard } from '@/components/domain/CompanyCard'
 import { DocumentList, type UploadValues } from '@/components/domain/DocumentList'
+import { CategoriesSection } from '@/components/domain/CategoriesSection'
 import { ProfileView } from '@/components/domain/ProfileView'
 import { QualificationForm } from '@/components/domain/QualificationForm'
 import { RequestStatusBadge, RiskBadge } from '@/components/domain/badges'
@@ -23,7 +24,7 @@ import { api, errorBlockers, errorMessage, upload } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { formatDate, formatDateTime, formatDocument } from '@/utils/format'
 
-type Tab = 'docs' | 'qualification' | 'risk' | 'profile' | 'company' | 'history'
+type Tab = 'docs' | 'categories' | 'qualification' | 'risk' | 'profile' | 'company' | 'history'
 
 const ACTION_ENDPOINT: Partial<Record<RequestAction, string>> = {
   invite: 'invite',
@@ -250,6 +251,7 @@ export default function RequestPage() {
                 ...(pf
                   ? []
                   : [
+                      { key: 'categories' as Tab, label: 'Categorias', count: d.categoryIssues.length || undefined },
                       { key: 'qualification' as Tab, label: 'Qualificação' },
                       { key: 'risk' as Tab, label: 'Risco' },
                     ]),
@@ -271,6 +273,33 @@ export default function RequestPage() {
                         set(await upload<RequestDetailDTO>(`/requests/${id}/documents`, { file: v.file, documentTypeId: v.documentTypeId, issuedAt: v.issuedAt, expiresAt: v.expiresAt }))
                     : undefined
                 }
+                renderActions={
+                  canReview
+                    ? (doc) => (
+                        <>
+                          {doc.reviewStatus !== 'aprovado' && (
+                            <Button size="sm" variant="secondary" icon={<Check className="size-4 text-success" />} onClick={() => setReview({ doc, approve: true })}>
+                              Aprovar
+                            </Button>
+                          )}
+                          {doc.reviewStatus !== 'reprovado' && (
+                            <Button size="sm" variant="ghost" icon={<X className="size-4 text-error" />} onClick={() => setReview({ doc, approve: false })}>
+                              Reprovar
+                            </Button>
+                          )}
+                        </>
+                      )
+                    : undefined
+                }
+              />
+            )}
+            {tab === 'categories' && (
+              <CategoriesSection
+                categories={d.supplier.categories}
+                categoryData={d.supplier.categoryData}
+                documents={d.documents}
+                issues={d.categoryIssues}
+                fileUrl={(doc) => `/api/documents/${doc.id}/file`}
                 renderActions={
                   canReview
                     ? (doc) => (

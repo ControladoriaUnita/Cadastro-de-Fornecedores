@@ -2,7 +2,8 @@
  * Consultas e operações reaproveitadas por vários casos de uso.
  */
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
-import type { DocumentDTO, ModelDTO } from '../../shared/contracts'
+import type { DocumentDTO, ItemTypeDTO, ModelDTO, RequirementDTO } from '../../shared/contracts'
+import { categoryDocs, REPEATER_DOC_TYPES } from '../../shared/domain/categories'
 import { ACCEPTED_MIME, MAX_FILE_BYTES } from '../../shared/domain/documents'
 import type { RequestStatus } from '../../shared/domain/request/status'
 import type { Db } from '../infrastructure/db/client'
@@ -20,7 +21,11 @@ const { documents, documentTypes, modelRequirements, requestEvents, requests, su
  */
 export const notFromDroppedRequest = sql`(${requests.status} is null or ${requests.status} not in ('cancelado', 'recusado'))`
 
-export async function loadModel(db: Db, modelId: string): Promise<ModelDTO> {
+/**
+ * Modelo com as exigências. Com categorias de atuação, soma os documentos de cada categoria marcada
+ * (sem repetir tipo; os itens do modelo vêm primeiro).
+ */
+export async function loadModel(db: Db, modelId: string, categories: string[] = []): Promise<ModelDTO> {
   const [m] = await db.select().from(supplierModels).where(eq(supplierModels.id, modelId))
   if (!m) throw notFound('Modelo')
   const reqs = await db
@@ -28,7 +33,50 @@ export async function loadModel(db: Db, modelId: string): Promise<ModelDTO> {
     .from(modelRequirements)
     .innerJoin(documentTypes, eq(documentTypes.id, modelRequirements.documentTypeId))
     .where(eq(modelRequirements.modelId, modelId))
-  return toModel(m, reqs)
+  const model = toModel(m, reqs)
+  if (categories.length) model.requirements.push(...(await categoryRequirements(db, categories)).filter((r) => !model.requirements.some((q) => q.documentTypeId === r.documentTypeId)))
+  return model
+}
+
+/** Tipos de documento PJ por nome (os das categorias). */
+export async function pjTypesByName(db: Db, names: string[]) {
+  if (!names.length) return new Map<string, typeof documentTypes.$inferSelect>()
+  const rows = await db.select().from(documentTypes).where(and(eq(documentTypes.module, 'pj'), inArray(documentTypes.name, names)))
+  return new Map(rows.map((t) => [t.name, t]))
+}
+
+/** Tipos de documento dos itens de lista (frota, destinos). */
+export async function itemTypes(db: Db): Promise<ItemTypeDTO[]> {
+  const types = await pjTypesByName(db, REPEATER_DOC_TYPES)
+  return [...types.values()]
+    .filter((t) => t.active)
+    .map((t) => ({ documentTypeId: t.id, name: t.name, description: t.description, hasExpiry: t.hasExpiry, defaultValidityDays: t.defaultValidityDays, multiple: false }))
+}
+
+/** Exigências das categorias marcadas, no formato do modelo. Tipo inexistente ou inativo é ignorado. */
+export async function categoryRequirements(db: Db, categories: string[]): Promise<RequirementDTO[]> {
+  const docs = categoryDocs(categories)
+  const types = await pjTypesByName(db, [...new Set(docs.flatMap((d) => [d.type, ...(d.alternativeOf ? [d.alternativeOf] : [])]))])
+  const out: RequirementDTO[] = []
+  for (const d of docs) {
+    const t = types.get(d.type)
+    if (!t || !t.active) continue
+    out.push({
+      documentTypeId: t.id,
+      name: t.name,
+      description: t.description,
+      hasExpiry: t.hasExpiry,
+      defaultValidityDays: t.defaultValidityDays,
+      required: d.required,
+      instructions: d.instructions ?? null,
+      category: t.category,
+      allowNa: !!d.allowNa,
+      alternativeOfTypeId: d.alternativeOf ? (types.get(d.alternativeOf)?.id ?? null) : null,
+      multiple: !!d.multiple,
+      group: d.category,
+    })
+  }
+  return out
 }
 
 /** Documentos do fornecedor, do mais antigo ao mais novo (os substituídos ficam marcados). */
@@ -95,6 +143,10 @@ export interface UploadInput {
   userId: string | null
   /** Tipos permitidos (os do modelo); null = qualquer tipo ativo */
   allowedTypeIds: string[] | null
+  /** Item de lista das categorias (ex.: "frota:<id>") */
+  itemKey?: string | null
+  /** Soma ao envio anterior do mesmo tipo em vez de substituí-lo */
+  keepPrevious?: boolean
 }
 
 /** Valida, guarda o arquivo e registra o documento (substituindo o envio anterior do mesmo tipo). */
@@ -127,16 +179,33 @@ export async function saveDocument(db: Db, storage: FileStorage, input: UploadIn
   const key = `suppliers/${input.supplierId}/${now.getTime()}-${hash.slice(0, 12)}.${EXT[mime]}`
   await storage.put(key, data, mime)
 
-  await db
-    .update(documents)
-    .set({ replacedAt: now })
-    .where(and(eq(documents.supplierId, input.supplierId), eq(documents.documentTypeId, input.documentTypeId), isNull(documents.replacedAt)))
+  const itemKey = input.itemKey ?? null
+  if (!input.keepPrevious) {
+    await db
+      .update(documents)
+      .set({ replacedAt: now })
+      .where(
+        and(
+          eq(documents.supplierId, input.supplierId),
+          eq(documents.documentTypeId, input.documentTypeId),
+          isNull(documents.replacedAt),
+          itemKey ? eq(documents.itemKey, itemKey) : isNull(documents.itemKey),
+        ),
+      )
+  } else {
+    // Vários arquivos: um "Não se aplica" anterior deixa de valer
+    await db
+      .update(documents)
+      .set({ replacedAt: now })
+      .where(and(eq(documents.supplierId, input.supplierId), eq(documents.documentTypeId, input.documentTypeId), isNull(documents.replacedAt), eq(documents.notApplicable, true)))
+  }
   const [doc] = await db
     .insert(documents)
     .values({
       supplierId: input.supplierId,
       requestId: input.requestId,
       documentTypeId: input.documentTypeId,
+      itemKey,
       fileName: safeName,
       mime,
       size: data.length,
@@ -165,7 +234,7 @@ export async function saveNotApplicable(
   await db
     .update(documents)
     .set({ replacedAt: now })
-    .where(and(eq(documents.supplierId, input.supplierId), eq(documents.documentTypeId, input.documentTypeId), isNull(documents.replacedAt)))
+    .where(and(eq(documents.supplierId, input.supplierId), eq(documents.documentTypeId, input.documentTypeId), isNull(documents.replacedAt), isNull(documents.itemKey)))
   const [doc] = await db
     .insert(documents)
     .values({
