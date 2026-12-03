@@ -283,6 +283,8 @@ export const documents = pgTable(
     itemKey: text('item_key'),
     /** Quando o aviso de vencimento (30 dias) foi enviado */
     expiryNotifiedAt: timestamp('expiry_notified_at', { withTimezone: true }),
+    /** Quando o aviso de documento vencido foi enviado */
+    expiredNotifiedAt: timestamp('expired_notified_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [index('documents_supplier_idx').on(t.supplierId), index('documents_expires_idx').on(t.expiresAt)],

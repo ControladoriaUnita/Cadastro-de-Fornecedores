@@ -260,11 +260,17 @@ describe('fluxo de cadastro (banco em memória)', () => {
     expect(full.events.some((e) => e.kind === 'qualification')).toBe(true)
 
     await requests.sendToApproval(asAnalyst, requestId)
+    // Aprovação devolve: o analista do convite recebe o e-mail com o motivo; depois reenvia
+    mails.length = 0
+    await requests.returnToAnalysis(await staff(users.aprovador), requestId, 'Conferir o comprovante bancário.')
+    expect(mails.some((m) => m.to.includes('analista@t.com') && /devolvida para análise/.test(m.subject) && /comprovante banc/.test(m.html))).toBe(true)
+    await requests.sendToApproval(asAnalyst, requestId)
     // na aprovação o formulário fica travado
     await expect(qualificationUC.saveQualification(asAnalyst, requestId, { answers: [{ questionId: noNa.questionId, answer: 'sim' }] })).rejects.toMatchObject({ code: 'QUALIFICATION_LOCKED' })
     uauCalls.length = 0
     mails.length = 0
     await approval.approveRequest(await staff(users.aprovador), requestId)
+    expect(sentTo('analista@t.com', /aprovada/)).toBe(true)
 
     const save = uauCalls.find((c) => c.route.endsWith('GravarPessoa'))?.body
     expect(save.info_pes.dtnasc_pes).toBe('2010-05-03T00:00:00')
@@ -470,11 +476,32 @@ describe('fluxo de cadastro (banco em memória)', () => {
     expect(sentTo('forn@t.com', /Documentos a vencer/)).toBe(false) // não repete
     // vencido → pendente de atualização; renovado → volta a homologado
     await db.update(schema.documents).set({ expiresAt: isoIn(-1) }).where(eq(schema.documents.id, cnd.id))
-    expect((await runExpiryRoutine(deps)).pendingUpdate).toBe(1)
+    mails.length = 0
+    const r2 = await runExpiryRoutine(deps)
+    expect([r2.pendingUpdate, r2.expiredDocuments]).toEqual([1, 1])
+    expect(sentTo('forn@t.com', /Documentos vencidos/)).toBe(true)
+    mails.length = 0
+    expect((await runExpiryRoutine(deps)).expiredDocuments).toBe(0) // não repete
+    expect(sentTo('forn@t.com', /Documentos vencidos/)).toBe(false)
     expect((await db.select().from(schema.suppliers).where(eq(schema.suppliers.id, s0.id)))[0].status).toBe('pendente_atualizacao')
     await db.update(schema.documents).set({ expiresAt: isoIn(365) }).where(eq(schema.documents.id, cnd.id))
     expect((await runExpiryRoutine(deps)).restored).toBe(1)
     expect((await db.select().from(schema.suppliers).where(eq(schema.suppliers.id, s0.id)))[0].status).toBe('homologado')
+
+    // fornecedor sem e-mail: ele não recebe, Suprimentos recebe o alerta
+    await db.update(schema.suppliers).set({ email: null }).where(eq(schema.suppliers.id, s0.id))
+    await db.update(schema.documents).set({ expiresAt: isoIn(5), expiryNotifiedAt: null }).where(eq(schema.documents.id, cnd.id))
+    mails.length = 0
+    expect((await runExpiryRoutine(deps)).withoutEmail).toBe(1)
+    expect(sentTo('forn@t.com', /Documentos a vencer/)).toBe(false)
+    expect(mails.some((m) => /SEM E-MAIL/.test(m.subject) && /NÃO recebeu/.test(m.html))).toBe(true)
+    // documento vencido há muito tempo: só marca, sem e-mail
+    await db.update(schema.documents).set({ expiresAt: isoIn(-90), expiredNotifiedAt: null }).where(eq(schema.documents.id, cnd.id))
+    mails.length = 0
+    expect((await runExpiryRoutine(deps)).expiredDocuments).toBe(0)
+    expect(mails.some((m) => /vencidos/.test(m.subject))).toBe(false)
+    await db.update(schema.suppliers).set({ email: 'forn@t.com', status: 'homologado' }).where(eq(schema.suppliers.id, s0.id))
+    await db.update(schema.documents).set({ expiresAt: isoIn(365) }).where(eq(schema.documents.id, cnd.id))
   })
 
   it('obras: lista da migração, cadastro no Painel dev e só obra ativa nos campos', async () => {

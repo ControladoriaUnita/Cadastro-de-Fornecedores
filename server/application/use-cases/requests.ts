@@ -27,7 +27,7 @@ import { inviteEmail } from '../../infrastructure/email/templates'
 import { randomToken, sha256 } from '../../infrastructure/security'
 import { AppError, can, canModule, notFound, requireModule, requirePermission } from '../context'
 import { toEvent, toSupplierDetail } from '../mappers'
-import { appUrl, notifyAddresses, notifyPermission, notifyRequester } from '../notifications'
+import { appUrl, notifyAddresses, notifyPermission, notifyRequester, notifyAnalyst } from '../notifications'
 import { loadQualification } from './qualification'
 import { resolveWorkName } from './works'
 import type { UseCaseDeps } from '../ports'
@@ -321,6 +321,15 @@ export async function cancelRequest(deps: UseCaseDeps, id: string, comment: stri
     { title: `Solicitação nº ${r.number} cancelada`, lines: [`Cancelada por ${deps.ctx.actor.fullName}.`, ...(comment ? [`Motivo: ${comment}`] : [])], path: `/solicitacoes/${id}`, requestId: id, module: deps.ctx.module },
     deps.ctx.actor.id,
   )
+  if (r.analystId && r.analystId !== r.requesterId) {
+    await notifyAnalyst(
+      deps.db,
+      deps.mailer,
+      r,
+      { title: `Solicitação nº ${r.number} cancelada`, lines: [`Cancelada por ${deps.ctx.actor.fullName}.`, ...(comment ? [`Motivo: ${comment}`] : [])], path: `/solicitacoes/${id}`, requestId: id, module: deps.ctx.module ?? 'pj' },
+      deps.ctx.actor.id,
+    )
+  }
   return getRequest(deps, id)
 }
 
@@ -336,6 +345,15 @@ export async function rejectRequest(deps: UseCaseDeps, id: string, comment: stri
     requestId: id,
     module: deps.ctx.module,
   })
+  if (r.analystId && r.analystId !== r.requesterId) {
+    await notifyAnalyst(
+      deps.db,
+      deps.mailer,
+      r,
+      { title: `Solicitação nº ${r.number} recusada`, lines: [`Recusada por ${deps.ctx.actor.fullName}.`, `Motivo: ${comment}`], path: `/solicitacoes/${id}`, requestId: id, module: deps.ctx.module ?? 'pj' },
+      deps.ctx.actor.id,
+    )
+  }
   return getRequest(deps, id)
 }
 
@@ -384,6 +402,20 @@ export async function sendToApproval(deps: UseCaseDeps, id: string) {
 export async function returnToAnalysis(deps: UseCaseDeps, id: string, comment: string) {
   const r = await loadRow(deps, id)
   await move(deps, r, 'return_to_analysis', { comment })
+  const [s] = await deps.db.select({ name: suppliers.legalName, document: suppliers.document }).from(suppliers).where(eq(suppliers.id, r.supplierId))
+  await notifyAnalyst(
+    deps.db,
+    deps.mailer,
+    r,
+    {
+      title: `Solicitação nº ${r.number} devolvida para análise`,
+      lines: [`${deps.ctx.actor.fullName} devolveu a solicitação de ${s?.name ?? ''} (${formatDocument(s?.document ?? '')}) que estava aguardando aprovação.`, `Motivo: ${comment}`],
+      path: `/solicitacoes/${id}`,
+      requestId: id,
+      module: deps.ctx.module ?? 'pj',
+    },
+    deps.ctx.actor.id,
+  )
   return getRequest(deps, id)
 }
 

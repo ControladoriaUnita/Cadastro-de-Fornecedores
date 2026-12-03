@@ -12,14 +12,13 @@ import { documentChecklist } from '../../../shared/domain/documents'
 import { categoryIssues, itemKey as toItemKey, normalizeCategories, repeatersOf, type CategoryData } from '../../../shared/domain/categories'
 import { SUPPLIER_CAN_EDIT, type RequestStatus } from '../../../shared/domain/request/status'
 import { transition } from '../../../shared/domain/request/workflow'
-import { PERMISSIONS } from '../../../shared/domain/roles'
 import { supplierProfileSchema } from '../../../shared/domain/supplier'
 import { schema } from '../../infrastructure/db/client'
 import { codeEmail } from '../../infrastructure/email/templates'
 import { randomCode, safeEqualHex, sha256, signSession } from '../../infrastructure/security'
 import { AppError, notFound } from '../context'
 import { moduleOfKind } from '../../../shared/domain/modules'
-import { notifyPermission, notifyRequester } from '../notifications'
+import { notifyAnalyst, notifyRequester } from '../notifications'
 import type { PortalDeps } from '../ports'
 import { itemTypes, loadDocuments, loadModel, pjTypesByName, readDocumentFile, recordEvent, saveDocument, saveNotApplicable } from '../shared'
 
@@ -284,12 +283,14 @@ export async function portalSubmit(deps: PortalDeps, inviteId: string) {
     .where(eq(suppliers.id, s.id))
   await deps.db.update(requests).set({ status: to, supplierSubmittedAt: now, updatedAt: now }).where(eq(requests.id, r.id))
   await recordEvent(deps.db, { requestId: r.id, actorId: null, actorLabel: portalActor(s.personKind), kind: 'supplier_submit', fromStatus: r.status as RequestStatus, toStatus: to })
-  await notifyPermission(deps.db, deps.mailer, PERMISSIONS.requestAnalyze, {
+  // Vai para o analista do convite; sem analista, para todos que analisam
+  await notifyAnalyst(deps.db, deps.mailer, r, {
     title: `${pf ? 'A pessoa' : 'Fornecedor'} enviou o cadastro — nº ${r.number}`,
     lines: [`${parsed.data.legalName} (${formatDocument(s.document)}) enviou dados e documentos para análise.`],
     path: `/solicitacoes/${r.id}`,
     requestId: r.id,
-  }, moduleOfKind(s.personKind))
+    module: moduleOfKind(s.personKind),
+  })
   await notifyRequester(deps.db, deps.mailer, r.requesterId, {
     title: `${pf ? 'A pessoa' : 'Fornecedor'} respondeu — solicitação nº ${r.number}`,
     lines: [`${parsed.data.legalName} (${formatDocument(s.document)}) enviou os dados e documentos. ${pf ? 'A equipe' : 'Suprimentos'} vai analisar.`],
