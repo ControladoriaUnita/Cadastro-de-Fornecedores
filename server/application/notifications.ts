@@ -4,7 +4,7 @@
  */
 import { and, arrayOverlaps, eq } from 'drizzle-orm'
 import { isDevRoleKey, type Module } from '../../shared/domain/modules'
-import type { Permission } from '../../shared/domain/roles'
+import { PERMISSIONS, type Permission } from '../../shared/domain/roles'
 import { schema } from '../infrastructure/db/client'
 import type { Db } from '../infrastructure/db/client'
 import { notifyEmail } from '../infrastructure/email/templates'
@@ -67,4 +67,23 @@ export async function notifyRequester(
   if (actorId && actorId === requesterId) return
   const [u] = await db.select({ email: schema.users.email, active: schema.users.active }).from(schema.users).where(eq(schema.users.id, requesterId))
   if (u?.active) await notifyAddresses(mailer, [u.email], msg)
+}
+
+/**
+ * Avisa o analista responsável pela solicitação (quem enviou o convite), a não ser que ele mesmo tenha agido.
+ * Sem analista definido (ou analista inativo), avisa todos que analisam cadastros no módulo.
+ */
+export async function notifyAnalyst(
+  db: Db,
+  mailer: Mailer,
+  r: { analystId: string | null },
+  msg: Notice & { module: Module },
+  actorId: string | null = null,
+) {
+  if (r.analystId) {
+    if (actorId && actorId === r.analystId) return
+    const [u] = await db.select({ email: schema.users.email, active: schema.users.active }).from(schema.users).where(eq(schema.users.id, r.analystId))
+    if (u?.active) return notifyAddresses(mailer, [u.email], msg)
+  }
+  await notifyPermission(db, mailer, PERMISSIONS.requestAnalyze, msg, msg.module)
 }

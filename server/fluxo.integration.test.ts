@@ -260,11 +260,17 @@ describe('fluxo de cadastro (banco em memória)', () => {
     expect(full.events.some((e) => e.kind === 'qualification')).toBe(true)
 
     await requests.sendToApproval(asAnalyst, requestId)
+    // Aprovação devolve: o analista do convite recebe o e-mail com o motivo; depois reenvia
+    mails.length = 0
+    await requests.returnToAnalysis(await staff(users.aprovador), requestId, 'Conferir o comprovante bancário.')
+    expect(mails.some((m) => m.to.includes('analista@t.com') && /devolvida para análise/.test(m.subject) && /comprovante banc/.test(m.html))).toBe(true)
+    await requests.sendToApproval(asAnalyst, requestId)
     // na aprovação o formulário fica travado
     await expect(qualificationUC.saveQualification(asAnalyst, requestId, { answers: [{ questionId: noNa.questionId, answer: 'sim' }] })).rejects.toMatchObject({ code: 'QUALIFICATION_LOCKED' })
     uauCalls.length = 0
     mails.length = 0
     await approval.approveRequest(await staff(users.aprovador), requestId)
+    expect(sentTo('analista@t.com', /aprovada/)).toBe(true)
 
     const save = uauCalls.find((c) => c.route.endsWith('GravarPessoa'))?.body
     expect(save.info_pes.dtnasc_pes).toBe('2010-05-03T00:00:00')

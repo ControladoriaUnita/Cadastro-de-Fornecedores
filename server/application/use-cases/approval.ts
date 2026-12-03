@@ -30,7 +30,7 @@ import {
 import { schema } from '../../infrastructure/db/client'
 import { uauAttachmentFolder, uauCompany, uauUser } from '../../infrastructure/uau'
 import { AppError, requirePermission } from '../context'
-import { notifyAddresses } from '../notifications'
+import { notifyAddresses, notifyAnalyst } from '../notifications'
 import type { UauCallResult, UseCaseDeps } from '../ports'
 import { recordEvent } from '../shared'
 import { qualificationPdf } from './qualification'
@@ -231,6 +231,25 @@ export async function approveRequest(deps: UseCaseDeps, requestId: string) {
     requestId,
     module: detail.module,
   })
+  const [row] = await deps.db.select({ analystId: requests.analystId }).from(requests).where(eq(requests.id, requestId))
+  if (row?.analystId && row.analystId !== detail.requester.id) {
+    await notifyAnalyst(
+      deps.db,
+      deps.mailer,
+      row,
+      {
+        title: `Solicitação nº ${detail.number} aprovada`,
+        lines: [
+          `${deps.ctx.actor.fullName} aprovou ${detail.supplier.legalName} (${formatDocument(detail.supplier.document)})${simulated ? ' (simulação)' : ` — código ${codPes} no UAU`}.`,
+          ...(warnings.length ? [`Avisos: ${warnings.join('; ')}`] : []),
+        ],
+        path: `/solicitacoes/${requestId}`,
+        requestId,
+        module: detail.module,
+      },
+      deps.ctx.actor.id,
+    )
+  }
   return getRequest(deps, requestId)
 }
 
