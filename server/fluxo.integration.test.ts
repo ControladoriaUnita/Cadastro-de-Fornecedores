@@ -8,12 +8,13 @@
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/pglite'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { defaultRuleConfigs } from '../shared/domain/risk'
 import * as approval from './application/use-cases/approval'
 import * as dashboard from './application/use-cases/dashboard'
+import { runExpiryRoutine } from './application/use-cases/expiry'
 import * as portal from './application/use-cases/portal'
 import * as qualificationUC from './application/use-cases/qualification'
 import * as requests from './application/use-cases/requests'
@@ -127,6 +128,14 @@ async function answerAll(deps: any, id: string) {
   const d = await requests.getRequest(deps, id)
   await qualificationUC.saveQualification(deps, id, { answers: d.qualification.items.map((i: any) => ({ questionId: i.questionId, answer: i.allowNa ? 'na' : 'sim' })) })
 }
+/** Categoria "Projetos": marca no portal e envia os dois documentos obrigatórios dela. */
+async function chooseProjetos(inviteId: string) {
+  await portal.saveCategories(supplierPortal(), inviteId, { categories: ['projetos'], categoryData: {} })
+  const d = await portal.portalData(supplierPortal(), inviteId)
+  for (const r of d.requirements.filter((x: any) => x.group && x.required)) {
+    await portal.portalUpload(supplierPortal(), inviteId, { file: pdf(`${r.name}.pdf`), documentTypeId: r.documentTypeId, issuedAt: null, expiresAt: null })
+  }
+}
 const sentTo = (email: string, subject: RegExp) => mails.some((m) => m.to.includes(email) && subject.test(m.subject))
 
 beforeAll(async () => {
@@ -219,6 +228,8 @@ describe('fluxo de cadastro (banco em memória)', () => {
     })
     await portal.portalUpload(supplierPortal(), invite.id, { file: pdf('Cartão CNPJ.pdf'), documentTypeId: tCnpj.id, issuedAt: null, expiresAt: null })
     await portal.portalUpload(supplierPortal(), invite.id, { file: pdf('Certidão Federal.pdf'), documentTypeId: tCnd.id, issuedAt: null, expiresAt: isoIn(365) })
+    await expect(portal.portalSubmit(supplierPortal(), invite.id)).rejects.toMatchObject({ code: 'CATEGORIES_INCOMPLETE' })
+    await chooseProjetos(invite.id)
     mails.length = 0
     await portal.portalSubmit(supplierPortal(), invite.id)
     expect(sentTo('obra@t.com', /respondeu/i)).toBe(true)
@@ -314,6 +325,7 @@ describe('fluxo de cadastro (banco em memória)', () => {
     })
     await portal.portalUpload(supplierPortal(), invite.id, { file: pdf('cnpj.pdf'), documentTypeId: tCnpj.id, issuedAt: null, expiresAt: null })
     await portal.portalUpload(supplierPortal(), invite.id, { file: pdf('cnd.pdf'), documentTypeId: tCnd.id, issuedAt: null, expiresAt: isoIn(365) })
+    await chooseProjetos(invite.id)
     await portal.portalSubmit(supplierPortal(), invite.id)
     const d = await requests.getRequest(asAnalyst, r.id)
     for (const doc of d.documents) {
@@ -328,17 +340,17 @@ describe('fluxo de cadastro (banco em memória)', () => {
     await approval.approveRequest(asApprover, r.id)
     const afterApprove = await requests.getRequest(asApprover, r.id)
     expect(afterApprove.status).toBe('gravado_uau')
-    expect(afterApprove.documents.filter((x) => !x.uauAttachedAt)).toHaveLength(2)
+    expect(afterApprove.documents.filter((x) => !x.uauAttachedAt)).toHaveLength(4) // 2 do modelo + 2 da categoria
 
     // quem não aprova não pode reenviar
     await expect(approval.resendAttachments(asAnalyst, r.id)).rejects.toMatchObject({ status: 403 })
     // UAU ainda recusando: erro claro e nada marcado como anexado
     await expect(approval.resendAttachments(asApprover, r.id)).rejects.toMatchObject({ code: 'UAU_ATTACH_FAILED' })
-    expect((await requests.getRequest(asApprover, r.id)).documents.filter((x) => !x.uauAttachedAt)).toHaveLength(2)
+    expect((await requests.getRequest(asApprover, r.id)).documents.filter((x) => !x.uauAttachedAt)).toHaveLength(4)
 
-    // a ficha do fornecedor mostra o mesmo que falta: 2 documentos + o formulário
+    // a ficha do fornecedor mostra o mesmo que falta: 4 documentos + o formulário
     const pending = (await suppliersUC.getSupplier(asApprover, d.supplier.id)).uauPending
-    expect([pending.hasUauRequest, pending.documents.length, pending.forms.map((x) => x.requestId)]).toEqual([true, 2, [r.id]])
+    expect([pending.hasUauRequest, pending.documents.length, pending.forms.map((x) => x.requestId)]).toEqual([true, 4, [r.id]])
     await expect(approval.resendSupplierAttachments(asAnalyst, d.supplier.id)).rejects.toMatchObject({ status: 403 })
 
     // UAU volta a aceitar: o botão da FICHA manda os pendentes, na pessoa certa
@@ -349,8 +361,8 @@ describe('fluxo de cadastro (banco em memória)', () => {
     const resent = await requests.getRequest(asApprover, r.id)
     expect(resent.documents.every((x) => !!x.uauAttachedAt)).toBe(true)
     const body = uauCalls.find((c) => c.route.endsWith('AnexarArquivosBase64Request'))?.body
-    // 2 documentos + o PDF do formulário de qualificação
-    expect(body.lista_arquivos).toHaveLength(3)
+    // 4 documentos + o PDF do formulário de qualificação
+    expect(body.lista_arquivos).toHaveLength(5)
     expect(body.lista_arquivos[0].Identificador).toBe('Pessoas 9999')
     expect(resent.qualification.uauAttachedAt).not.toBeNull()
     expect(resent.events.some((e) => e.kind === 'uau_attach')).toBe(true)
@@ -415,6 +427,54 @@ describe('fluxo de cadastro (banco em memória)', () => {
     // a Obra continua sem ver a base nem o Painel
     await expect(suppliersUC.listSuppliers(asObra)).rejects.toMatchObject({ status: 403 })
     await expect(suppliersUC.getSupplier(asObra, homologated.id)).rejects.toMatchObject({ status: 403 })
+  })
+
+  it('nota final abaixo de 5: notificado → reunião → bloqueado, com aviso; tratativa encerrada volta a homologado', async () => {
+    const asObra = await staff(users.obra)
+    const asAnalyst = await staff(users.analista)
+    const [s0] = await db.select().from(schema.suppliers).where(eq(schema.suppliers.document, CNPJ))
+    // a avaliação do teste anterior (nota 2) foi a 1ª ocorrência
+    expect([s0.performanceStatus, s0.lowScoreCount]).toEqual(['notificado', 1])
+    const criteria = (await db.select().from(schema.evaluationCriteria)) as { id: string }[]
+    const low = Object.fromEntries(criteria.map((c) => [c.id, 3]))
+    mails.length = 0
+    await suppliersUC.createEvaluation(asObra, { supplierId: s0.id, workName: 'Ipanema 212', scores: low, comment: null } as any)
+    let [s1] = await db.select().from(schema.suppliers).where(eq(schema.suppliers.id, s0.id))
+    expect([s1.performanceStatus, s1.status]).toEqual(['reuniao', 'homologado'])
+    expect(sentTo('forn@t.com', /Avaliação de desempenho/)).toBe(true)
+    // nota boa não conta ocorrência
+    await suppliersUC.createEvaluation(asObra, { supplierId: s0.id, workName: 'Ipanema 212', scores: Object.fromEntries(criteria.map((c) => [c.id, 9])), comment: null } as any)
+    await suppliersUC.createEvaluation(asObra, { supplierId: s0.id, workName: 'Ipanema 212', scores: low, comment: null } as any)
+    ;[s1] = await db.select().from(schema.suppliers).where(eq(schema.suppliers.id, s0.id))
+    expect([s1.performanceStatus, s1.status, s1.lowScoreCount]).toEqual(['bloqueado', 'bloqueado', 3])
+    // bloqueado: Obra não acha nem avalia mais
+    expect(await suppliersUC.searchEvaluableSuppliers(asObra, 'empresa teste')).toEqual([])
+    await expect(suppliersUC.resetPerformance(asObra, s0.id)).rejects.toMatchObject({ status: 403 })
+    const after = await suppliersUC.resetPerformance(asAnalyst, s0.id)
+    expect([after.supplier.performanceStatus, after.supplier.status, after.supplier.lowScoreCount]).toEqual(['normal', 'homologado', 0])
+  })
+
+  it('rotina de vencimentos: avisa 30 dias antes (uma vez) e marca "Pendente de atualização"', async () => {
+    const [s0] = await db.select().from(schema.suppliers).where(eq(schema.suppliers.document, CNPJ))
+    const docs = await db.select().from(schema.documents).where(and(eq(schema.documents.supplierId, s0.id), isNull(schema.documents.replacedAt)))
+    const cnd = docs.find((d: any) => d.documentTypeId === tCnd.id)!
+    const deps = { db, mailer, now: () => new Date() } as any
+    await db.update(schema.documents).set({ expiresAt: isoIn(10), expiryNotifiedAt: null }).where(eq(schema.documents.id, cnd.id))
+    mails.length = 0
+    const r1 = await runExpiryRoutine(deps)
+    expect(r1.warnedDocuments).toBeGreaterThanOrEqual(1)
+    expect(sentTo('forn@t.com', /Documentos a vencer/)).toBe(true)
+    expect(mails.some((m) => !m.to.includes('forn@t.com') && /Documentos a vencer/.test(m.subject))).toBe(true)
+    mails.length = 0
+    await runExpiryRoutine(deps)
+    expect(sentTo('forn@t.com', /Documentos a vencer/)).toBe(false) // não repete
+    // vencido → pendente de atualização; renovado → volta a homologado
+    await db.update(schema.documents).set({ expiresAt: isoIn(-1) }).where(eq(schema.documents.id, cnd.id))
+    expect((await runExpiryRoutine(deps)).pendingUpdate).toBe(1)
+    expect((await db.select().from(schema.suppliers).where(eq(schema.suppliers.id, s0.id)))[0].status).toBe('pendente_atualizacao')
+    await db.update(schema.documents).set({ expiresAt: isoIn(365) }).where(eq(schema.documents.id, cnd.id))
+    expect((await runExpiryRoutine(deps)).restored).toBe(1)
+    expect((await db.select().from(schema.suppliers).where(eq(schema.suppliers.id, s0.id)))[0].status).toBe('homologado')
   })
 
   it('obras: lista da migração, cadastro no Painel dev e só obra ativa nos campos', async () => {

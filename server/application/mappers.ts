@@ -6,6 +6,7 @@ import { expiryState, type ReviewStatus } from '../../shared/domain/documents'
 import type { RequestStatus } from '../../shared/domain/request/status'
 import type { RiskFinding, RiskLevel } from '../../shared/domain/risk'
 import type { SupplierStatus } from '../../shared/domain/supplier'
+import type { PerformanceStatus } from '../../shared/domain/evaluation'
 import type { schema } from '../infrastructure/db/client'
 
 type Row<T extends { $inferSelect: unknown }> = T['$inferSelect']
@@ -31,6 +32,10 @@ export function toSupplierDetail(s: Row<typeof schema.suppliers>, modelName: str
     uauCodPes: s.uauCodPes,
     uauSyncedAt: iso(s.uauSyncedAt),
     source: s.source as 'app' | 'uau',
+    categories: s.categories,
+    categoryData: s.categoryData,
+    performanceStatus: s.performanceStatus as PerformanceStatus,
+    lowScoreCount: s.lowScoreCount,
     createdAt: s.createdAt.toISOString(),
     updatedAt: s.updatedAt.toISOString(),
   }
@@ -62,6 +67,7 @@ export function toDocument(
     createdAt: d.createdAt.toISOString(),
     notApplicable: d.notApplicable,
     naJustification: d.naJustification,
+    itemKey: d.itemKey,
   }
 }
 
@@ -114,6 +120,8 @@ export function toModel(
         category: type.category,
         allowNa: req.allowNa,
         alternativeOfTypeId: req.alternativeOfTypeId,
+        multiple: false,
+        group: null,
       })),
   }
 }

@@ -88,3 +88,32 @@ export function supplierScores(evals: { average: number | null; createdAt: Date 
   const cur = byMonth.get(current) ?? []
   return { overall: mean(valid.map((e) => e.average)), overallCount: valid.length, month: mean(cur), monthCount: cur.length, monthly }
 }
+
+// ----------------------------------------------------------------------------- escalonamento por nota baixa
+
+/** Nota final abaixo deste valor conta como ocorrência de baixo desempenho. */
+export const LOW_SCORE = 5
+
+export const PERFORMANCE_STATUSES = ['normal', 'notificado', 'reuniao', 'bloqueado'] as const
+export type PerformanceStatus = (typeof PERFORMANCE_STATUSES)[number]
+export const PERFORMANCE_LABELS: Record<PerformanceStatus, string> = {
+  normal: 'Sem ocorrências',
+  notificado: 'Notificado',
+  reuniao: 'Em reunião de tratativa',
+  bloqueado: 'Bloqueado',
+}
+
+/** 1ª nota < 5 → Notificado · 2ª → Em reunião de tratativa · 3ª em diante → Bloqueado. */
+export function performanceStatusFor(lowScoreCount: number): PerformanceStatus {
+  if (lowScoreCount >= 3) return 'bloqueado'
+  if (lowScoreCount === 2) return 'reuniao'
+  if (lowScoreCount === 1) return 'notificado'
+  return 'normal'
+}
+
+/** O que acontece em cada ocorrência (texto do e-mail). */
+export const PERFORMANCE_ACTIONS: Record<Exclude<PerformanceStatus, 'normal'>, string> = {
+  notificado: 'O fornecedor será formalmente notificado pelo Departamento de Suprimentos para tomada de ação corretiva imediata.',
+  reuniao: 'Reincidência: o fornecedor será convocado para reunião presencial obrigatória com Suprimentos (e a obra, se aplicável) para tratar as reincidências e validar um plano de recuperação.',
+  bloqueado: '3ª ocorrência: o fornecedor fica bloqueado para novas cotações, aquisições ou contratações.',
+}

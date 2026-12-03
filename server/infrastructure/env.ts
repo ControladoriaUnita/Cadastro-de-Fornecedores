@@ -41,6 +41,7 @@ const DIAGNOSTIC_VARS = [
   'APP_URL',
   'BLOB_READ_WRITE_TOKEN',
   'TRANSPARENCIA_API_KEY',
+  'CRON_SECRET',
 ] as const
 
 export function envPresence(env: NodeJS.ProcessEnv = process.env): Record<string, boolean> {

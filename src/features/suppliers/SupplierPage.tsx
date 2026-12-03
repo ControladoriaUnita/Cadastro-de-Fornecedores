@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import type { ModelDTO, SupplierFullDTO } from '@shared/contracts'
-import { monthLabel, scoreBand } from '@shared/domain/evaluation'
+import { monthLabel, PERFORMANCE_ACTIONS, PERFORMANCE_LABELS, scoreBand } from '@shared/domain/evaluation'
 import { MODULE_INFO, moduleOfKind } from '@shared/domain/modules'
 import { PERMISSIONS } from '@shared/domain/roles'
 import { SUPPLIER_STATUSES, type SupplierStatus } from '@shared/domain/supplier'
@@ -12,6 +12,7 @@ import { useShowModule } from '@/app/module'
 import { PATHS } from '@/app/navigation'
 import { CompanyCard } from '@/components/domain/CompanyCard'
 import { DocumentList } from '@/components/domain/DocumentList'
+import { CategoriesSection } from '@/components/domain/CategoriesSection'
 import { ProfileView } from '@/components/domain/ProfileView'
 import { RequestStatusBadge, RiskBadge, SupplierStatusBadge } from '@/components/domain/badges'
 import { EvaluationDialog } from '@/components/domain/EvaluationDialog'
@@ -25,7 +26,7 @@ import { formatDate, formatDocument, formatScore } from '@/utils/format'
 import { cn } from '@/utils/cn'
 import { BAND_CHIP, BAND_TEXT, ScoreChip } from '@/components/domain/ScoreBand'
 
-type Tab = 'profile' | 'docs' | 'risk' | 'evaluations' | 'requests' | 'company'
+type Tab = 'profile' | 'docs' | 'categories' | 'risk' | 'evaluations' | 'requests' | 'company'
 
 export default function SupplierPage() {
   const { id = '' } = useParams()
@@ -42,6 +43,7 @@ export default function SupplierPage() {
     void qc.invalidateQueries({ queryKey: ['suppliers'] })
   }
   const risk = useMutation({ mutationFn: () => api<SupplierFullDTO>(`/suppliers/${id}/risk`, { method: 'POST' }), onSuccess: set })
+  const resetPerf = useMutation({ mutationFn: () => api<SupplierFullDTO>(`/suppliers/${id}/performance/reset`, { method: 'POST' }), onSuccess: set })
   const update = useMutation({ mutationFn: (body: { status?: SupplierStatus; modelId?: string | null }) => api<SupplierFullDTO>(`/suppliers/${id}`, { method: 'PATCH', body }), onSuccess: set })
 
   if (q.isLoading) return <Skeleton className="h-96" />
@@ -63,6 +65,7 @@ export default function SupplierPage() {
           <>
             <SupplierStatusBadge status={s.status} module={pf ? 'pf' : 'pj'} />
             {!pf && <RiskBadge level={s.riskLevel} compact />}
+            {!pf && s.performanceStatus !== 'normal' && <Badge tone={s.performanceStatus === 'notificado' ? 'warning' : 'error'}>{PERFORMANCE_LABELS[s.performanceStatus]}</Badge>}
             {s.source === 'uau' && <Badge tone="info">Importado do UAU</Badge>}
           </>
         }
@@ -76,6 +79,17 @@ export default function SupplierPage() {
           )
         }
       />
+      {!pf && s.performanceStatus !== 'normal' && (
+        <Alert tone={s.performanceStatus === 'notificado' ? 'warning' : 'error'} title={`Baixo desempenho: ${PERFORMANCE_LABELS[s.performanceStatus]} (${s.lowScoreCount} avaliação(ões) com nota abaixo de 5)`} className="mb-6">
+          <p>{PERFORMANCE_ACTIONS[s.performanceStatus]}</p>
+          {manage && (
+            <Button size="sm" className="mt-3" loading={resetPerf.isPending} onClick={() => resetPerf.mutate()}>
+              Encerrar tratativa e zerar ocorrências
+            </Button>
+          )}
+          {resetPerf.isError && <p className="mt-2 text-sm text-error">{errorMessage(resetPerf.error)}</p>}
+        </Alert>
+      )}
       <div className="mb-6 empty:hidden">
         <SupplierResendAttachments data={q.data} onDone={set} />
       </div>
@@ -107,6 +121,7 @@ export default function SupplierPage() {
                 ...(pf
                   ? []
                   : [
+                      { key: 'categories' as Tab, label: 'Categorias', count: s.categories.length || undefined },
                       { key: 'risk' as Tab, label: 'Risco' },
                       { key: 'evaluations' as Tab, label: 'Avaliações', count: evaluations.length },
                     ]),
@@ -123,6 +138,7 @@ export default function SupplierPage() {
               ) : (
                 <DocumentList requirements={[]} documents={documents} fileUrl={(d) => `/api/documents/${d.id}/file`} extraDocuments />
               ))}
+            {tab === 'categories' && <CategoriesSection categories={s.categories} categoryData={s.categoryData} documents={documents} fileUrl={(d) => `/api/documents/${d.id}/file`} />}
             {tab === 'risk' && (
               <>
                 {risk.isError && <Alert tone="error" className="mb-4">{errorMessage(risk.error)}</Alert>}

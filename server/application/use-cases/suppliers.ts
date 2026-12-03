@@ -27,7 +27,9 @@ import { MODULE_INFO, moduleOfKind, type Module } from '../../../shared/domain/m
 import { UAU_ROUTES } from '../../../shared/domain/uau-payload'
 import { selectUauSuppliers, UAU_SYNC_MAX_CODE, UAU_SYNC_RANGE, UAU_SYNC_STOP_AFTER_EMPTY } from '../../../shared/domain/uau-suppliers'
 import { documentChecklist, expiryState, type ReviewStatus } from '../../../shared/domain/documents'
-import { monthKey, supplierScores, weightedAverage } from '../../../shared/domain/evaluation'
+import { LOW_SCORE, monthKey, PERFORMANCE_ACTIONS, PERFORMANCE_LABELS, performanceStatusFor, supplierScores, weightedAverage } from '../../../shared/domain/evaluation'
+import { formatDocument } from '../../../shared/domain/document-number'
+import { notifyAddresses, notifyPermission } from '../notifications'
 import { CLOSED_STATUSES, type RequestStatus } from '../../../shared/domain/request/status'
 import { evaluateRisk, type RiskFacts, type RiskLevel } from '../../../shared/domain/risk'
 import { PERMISSIONS } from '../../../shared/domain/roles'
@@ -300,10 +302,10 @@ export async function runRiskCheck(deps: UseCaseDeps, supplierId: string, reques
   let expectedCnaePrefixes: string[] = []
   let expiredRequiredDocuments = 0
   if (s.modelId) {
-    const model = await loadModel(deps.db, s.modelId)
+    const model = await loadModel(deps.db, s.modelId, s.personKind === 'PJ' ? s.categories : [])
     expectedCnaePrefixes = model.expectedCnaePrefixes
     const docs = await loadDocuments(deps.db, supplierId)
-    expiredRequiredDocuments = documentChecklist(model.requirements, docs, now).expired.length
+    expiredRequiredDocuments = documentChecklist(model.requirements, docs.filter((d) => !d.itemKey), now).expired.length
   }
 
   const facts: RiskFacts = {
@@ -471,7 +473,7 @@ export async function searchEvaluableSuppliers(deps: UseCaseDeps, q: string): Pr
     .select({ id: suppliers.id, legalName: suppliers.legalName, tradeName: suppliers.tradeName, document: suppliers.document })
     .from(suppliers)
     // avaliação é só do módulo Fornecedores/PJ
-    .where(and(eq(suppliers.status, 'homologado'), eq(suppliers.personKind, 'PJ'), match))
+    .where(and(inArray(suppliers.status, ['homologado', 'pendente_atualizacao']), eq(suppliers.personKind, 'PJ'), match))
     .orderBy(suppliers.legalName)
     .limit(20)
 }
@@ -499,11 +501,14 @@ export async function myEvaluations(deps: UseCaseDeps): Promise<MyEvaluationDTO[
 
 export async function createEvaluation(deps: UseCaseDeps, input: z.infer<typeof evaluationSchema>): Promise<EvaluationDTO> {
   requirePermission(deps.ctx.actor, PERMISSIONS.evaluationCreate)
-  const [s] = await deps.db.select({ id: suppliers.id, status: suppliers.status, personKind: suppliers.personKind }).from(suppliers).where(eq(suppliers.id, input.supplierId))
+  const [s] = await deps.db
+    .select({ id: suppliers.id, status: suppliers.status, personKind: suppliers.personKind, lowScoreCount: suppliers.lowScoreCount, legalName: suppliers.legalName, document: suppliers.document, email: suppliers.email })
+    .from(suppliers)
+    .where(eq(suppliers.id, input.supplierId))
   if (!s) throw notFound('Fornecedor')
   if (s.personKind !== 'PJ') throw new AppError('NO_EVALUATION_PF', 'Pessoas físicas não são avaliadas.', 422)
   // Quem não gere fornecedores (ex.: Obra) só avalia homologados
-  if (s.status !== 'homologado' && !can(deps.ctx.actor, PERMISSIONS.supplierManage)) {
+  if (s.status !== 'homologado' && s.status !== 'pendente_atualizacao' && !can(deps.ctx.actor, PERMISSIONS.supplierManage)) {
     throw new AppError('NOT_HOMOLOGATED', 'Só fornecedores homologados podem ser avaliados.', 422)
   }
   const criteria = (await listCriteria(deps)).filter((c) => c.active)
@@ -523,6 +528,7 @@ export async function createEvaluation(deps: UseCaseDeps, input: z.infer<typeof 
       comment: input.comment ?? null,
     })
     .returning()
+  if (average !== null && average < LOW_SCORE) await escalateLowScore(deps, s, average, e!.workName)
   return {
     id: e!.id,
     workName: e!.workName,
@@ -533,6 +539,51 @@ export async function createEvaluation(deps: UseCaseDeps, input: z.infer<typeof 
     comment: e!.comment,
     createdAt: e!.createdAt.toISOString(),
   }
+}
+
+/**
+ * Escalonamento por baixo desempenho (nota final < 5): 1ª ocorrência → Notificado; 2ª → Em reunião de
+ * tratativa; 3ª em diante → Bloqueado (o fornecedor também passa a "bloqueado"). Avisa Suprimentos e o fornecedor.
+ */
+async function escalateLowScore(
+  deps: UseCaseDeps,
+  s: { id: string; status: string; lowScoreCount: number; legalName: string; document: string; email: string | null },
+  average: number,
+  workName: string,
+) {
+  const count = s.lowScoreCount + 1
+  const perf = performanceStatusFor(count)
+  await deps.db
+    .update(suppliers)
+    .set({ lowScoreCount: count, performanceStatus: perf, ...(perf === 'bloqueado' ? { status: 'bloqueado' } : {}), updatedAt: deps.ctx.now() })
+    .where(eq(suppliers.id, s.id))
+  if (perf === 'normal') return
+  const lines = [
+    `${s.legalName} (${formatDocument(s.document)}) recebeu nota final ${average.toFixed(2).replace('.', ',')} na obra ${workName} — ${count}ª ocorrência abaixo de ${LOW_SCORE}.`,
+    `Situação: ${PERFORMANCE_LABELS[perf]}. ${PERFORMANCE_ACTIONS[perf]}`,
+  ]
+  await notifyPermission(deps.db, deps.mailer, PERMISSIONS.supplierManage, { title: `Baixo desempenho — ${s.legalName}`, lines, path: `/fornecedores/${s.id}`, requestId: null }, 'pj')
+  if (s.email) {
+    await notifyAddresses(deps.mailer, [s.email], {
+      title: 'Avaliação de desempenho',
+      lines: [`Sua empresa recebeu nota final ${average.toFixed(2).replace('.', ',')} em avaliação de fornecimento da Unità (${count}ª ocorrência abaixo de ${LOW_SCORE}).`, PERFORMANCE_ACTIONS[perf]],
+      path: null,
+      requestId: null,
+      module: 'pj',
+    })
+  }
+}
+
+/** Encerra a tratativa: zera as ocorrências. Se estava bloqueado pelo desempenho, volta a homologado. */
+export async function resetPerformance(deps: UseCaseDeps, supplierId: string) {
+  requirePermission(deps.ctx.actor, PERMISSIONS.supplierManage)
+  const [s] = await deps.db.select({ status: suppliers.status, perf: suppliers.performanceStatus }).from(suppliers).where(eq(suppliers.id, supplierId))
+  if (!s) throw notFound('Fornecedor')
+  await deps.db
+    .update(suppliers)
+    .set({ lowScoreCount: 0, performanceStatus: 'normal', ...(s.perf === 'bloqueado' && s.status === 'bloqueado' ? { status: 'homologado' } : {}), updatedAt: deps.ctx.now() })
+    .where(eq(suppliers.id, supplierId))
+  return getSupplier(deps, supplierId)
 }
 
 /** Tipos de documento do fornecedor (para upload pela equipe quando ele não tem modelo). */

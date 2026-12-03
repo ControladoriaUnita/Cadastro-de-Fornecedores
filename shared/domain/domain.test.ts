@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { categoryDocs, categoryIssues, normalizeCategories } from './categories'
+import { performanceStatusFor } from './evaluation'
 import { evaluationSchema } from '../contracts'
 import { formatDocument, isValidCnpj, isValidCpf, personKindOf } from './document-number'
 import { documentChecklist, expiryState } from './documents'
@@ -313,5 +315,37 @@ describe('Códigos de pessoa física do UAU (swagger PesFis)', () => {
   it('sexo e estado civil seguem a documentação da API', () => {
     expect(UAU_SEX_CODES).toEqual({ M: 0, F: 1 })
     expect(UAU_MARITAL_CODES).toEqual({ separado: 0, solteiro: 1, casado: 2, viuvo: 4, divorciado: 5, uniao_estavel: 1 })
+  })
+})
+
+describe('categorias de atuação', () => {
+  it('normaliza: inclui o pai, ignora chave desconhecida, segue a ordem do catálogo', () => {
+    expect(normalizeCategories(['madeira', 'xyz', 'obra'])).toEqual(['obra', 'materiais', 'madeira'])
+  })
+  it('soma documentos sem repetir tipo e guarda a alternativa', () => {
+    const docs = categoryDocs(['usina_concreto', 'aco'])
+    expect(docs.filter((d) => d.type === 'Licença de Operação (LO)')).toHaveLength(1)
+    expect(docs.find((d) => d.type === 'Relatório de ensaio do produto')?.alternativeOf).toBe('Certificado PSQ')
+  })
+  it('aponta o que falta: subcategoria, campos e documentos de cada item', () => {
+    expect(categoryIssues([], {}, [])).toEqual(['Escolha ao menos uma categoria de atuação.'])
+    expect(categoryIssues(['locacao'], {}, [])).toEqual([expect.stringContaining('Escolha ao menos um tipo')])
+    expect(categoryIssues(['areia_brita', 'madeira'], { anmProcess: ' ' }, []).join(' ')).toMatch(/ANM.*declaração/)
+    const data = { frota: [{ id: 'abc123', plate: 'ABC1D23' }], destinos: [{ id: 'dst001', kind: 'att', name: 'Aterro X', cnpj: '11.222.333/0001-82' }] }
+    const issues = categoryIssues(['cacambas'], data, [])
+    expect(issues).toEqual(
+      expect.arrayContaining([expect.stringContaining('Frota cadastrada nº 1: envie Carteirinha SPRegula'), expect.stringContaining('Destinos finais nº 1: CNPJ inválido')]),
+    )
+    const ok = (name: string, key: string) => ({ documentTypeName: name, itemKey: key, reviewStatus: 'aprovado' as const, expiry: 'valido' as const })
+    const full = { ...data, destinos: [{ ...data.destinos[0]!, cnpj: '11222333000181' }] }
+    const docs = [ok('Carteirinha SPRegula / Licença municipal', 'frota:abc123'), ok('LO do destino final', 'destinos:dst001'), ok('CTF/IBAMA do destino final', 'destinos:dst001')]
+    expect(categoryIssues(['cacambas'], full, docs)).toEqual([])
+    expect(categoryIssues(['cacambas'], full, [{ ...docs[0]!, expiry: 'vencido' as const }, ...docs.slice(1)])).toEqual([expect.stringContaining('vencido')])
+  })
+})
+
+describe('escalonamento por nota baixa', () => {
+  it('1ª notificado, 2ª reunião, 3ª em diante bloqueado', () => {
+    expect([0, 1, 2, 3, 7].map(performanceStatusFor)).toEqual(['normal', 'notificado', 'reuniao', 'bloqueado', 'bloqueado'])
   })
 })

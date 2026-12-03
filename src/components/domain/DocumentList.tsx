@@ -20,6 +20,8 @@ export interface UploadValues {
   documentTypeId: string
   issuedAt: string | null
   expiresAt: string | null
+  /** Documento de um item de lista das categorias (ex.: "frota:<id>") */
+  itemKey?: string | null
 }
 
 interface Props {
@@ -103,7 +105,7 @@ function NotApplicableRow({ req, onSave }: { req: RequirementDTO; onSave: NonNul
   )
 }
 
-function UploadRow({ req, onUpload }: { req: RequirementDTO; onUpload: NonNullable<Props['onUpload']> }) {
+export function UploadRow({ req, onUpload, itemKey = null }: { req: Pick<RequirementDTO, 'documentTypeId' | 'name' | 'hasExpiry' | 'defaultValidityDays' | 'multiple'>; onUpload: (v: UploadValues) => Promise<unknown>; itemKey?: string | null }) {
   const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
   const [issuedAt, setIssuedAt] = useState('')
@@ -124,7 +126,7 @@ function UploadRow({ req, onUpload }: { req: RequirementDTO; onUpload: NonNullab
     setBusy(true)
     setError(null)
     try {
-      await onUpload({ file, documentTypeId: req.documentTypeId, issuedAt: issuedAt || null, expiresAt: expiresAt || null })
+      await onUpload({ file, documentTypeId: req.documentTypeId, issuedAt: issuedAt || null, expiresAt: expiresAt || null, itemKey })
       setFile(null)
       setIssuedAt('')
       setExpiresAt('')
@@ -161,23 +163,27 @@ function UploadRow({ req, onUpload }: { req: RequirementDTO; onUpload: NonNullab
         )}
       </div>
       {error && <p className="mt-2 text-xs text-error">{error}</p>}
-      <p className="mt-2 text-xs text-text-muted">PDF, PNG ou JPG até {formatBytes(MAX_FILE_BYTES)}.</p>
+      <p className="mt-2 text-xs text-text-muted">
+        PDF, PNG ou JPG até {formatBytes(MAX_FILE_BYTES)}.{req.multiple && ' Aceita vários arquivos: cada envio soma aos anteriores.'}
+      </p>
     </div>
   )
 }
 
 export function DocumentList({ requirements, documents, fileUrl, onUpload, renderActions, extraDocuments, onNotApplicable }: Props) {
   const module = useModule()
+  // Documentos de itens de lista (frota, destinos) aparecem na seção das categorias
+  const current = documents.filter((d) => !d.replaced && !d.itemKey)
   const latest = new Map<string, DocumentDTO>()
-  for (const d of documents) if (!d.replaced) latest.set(d.documentTypeId, d)
-  const extras = extraDocuments ? documents.filter((d) => !d.replaced && !requirements.some((r) => r.documentTypeId === d.documentTypeId)) : []
-  const current = documents.filter((d) => !d.replaced)
+  for (const d of current) latest.set(d.documentTypeId, d)
+  const extras = extraDocuments ? current.filter((d) => !requirements.some((r) => r.documentTypeId === d.documentTypeId)) : []
   // Escolha do fornecedor entre o documento principal e o pacote alternativo (padrão: o que já foi enviado)
   const [choice, setChoice] = useState<Record<string, 'main' | 'alt'>>({})
   const mode = (id: string) => choice[id] ?? (usesAlternative(requirements, current, id) ? 'alt' : 'main')
 
   const item = (req: RequirementDTO, nested = false) => {
     const doc = latest.get(req.documentTypeId)
+    const others = req.multiple ? current.filter((d) => d.documentTypeId === req.documentTypeId && d !== doc && !d.notApplicable) : []
     return (
       <div className={nested ? 'rounded-control border border-border-soft p-3' : ''}>
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -187,6 +193,7 @@ export function DocumentList({ requirements, documents, fileUrl, onUpload, rende
               <p className="font-medium text-text">{req.name}</p>
               {req.description && <InfoTip text={req.description} />}
               {req.required ? <Badge tone="neutral">Obrigatório</Badge> : <Badge tone="info">Opcional</Badge>}
+              {req.group && <Badge tone="primary">{req.group}</Badge>}
             </div>
             {req.instructions && <p className="mt-0.5 text-sm text-text-muted">{req.instructions}</p>}
             {doc?.notApplicable ? (
@@ -198,6 +205,18 @@ export function DocumentList({ requirements, documents, fileUrl, onUpload, rende
                 <ReviewBadge status={doc.reviewStatus} />
               </div>
             ) : doc ? (
+              <>
+              {others.map((o) => (
+                <div key={o.id} className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                  <a href={fileUrl(o)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
+                    <Eye className="size-4" aria-hidden /> {o.fileName}
+                  </a>
+                  <span className="text-text-muted">enviado {formatDateTime(o.createdAt)}</span>
+                  <ReviewBadge status={o.reviewStatus} />
+                  <ExpiryBadge state={o.expiry} />
+                  {renderActions && renderActions(o, req)}
+                </div>
+              ))}
               <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
                 <a href={fileUrl(doc)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
                   <Eye className="size-4" aria-hidden /> {doc.fileName}
@@ -210,6 +229,7 @@ export function DocumentList({ requirements, documents, fileUrl, onUpload, rende
                 {doc.expiresAt && <span className="text-text-muted">validade {formatDate(doc.expiresAt)}</span>}
                 {doc.uauAttachedAt && <Badge tone="success">Anexado no UAU</Badge>}
               </div>
+              </>
             ) : (
               <p className="mt-2 text-sm text-text-muted">Nenhum arquivo enviado.</p>
             )}

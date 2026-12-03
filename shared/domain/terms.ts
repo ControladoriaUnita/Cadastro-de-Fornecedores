@@ -70,6 +70,7 @@ const PF_STATUS_DESCRIPTIONS: Record<RequestStatus, string> = {
 const PF_SUPPLIER_STATUS_LABELS: Record<SupplierStatus, string> = {
   em_cadastro: 'Em cadastro',
   homologado: 'Cadastrada',
+  pendente_atualizacao: 'Pendente de atualização',
   bloqueado: 'Bloqueada',
   inativo: 'Inativa',
 }

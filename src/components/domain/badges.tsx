@@ -40,7 +40,7 @@ export function RiskBadge({ level, compact }: { level: RiskLevel; compact?: bool
   )
 }
 
-const SUPPLIER_TONES: Record<SupplierStatus, Tone> = { em_cadastro: 'info', homologado: 'success', bloqueado: 'error', inativo: 'neutral' }
+const SUPPLIER_TONES: Record<SupplierStatus, Tone> = { em_cadastro: 'info', homologado: 'success', pendente_atualizacao: 'warning', bloqueado: 'error', inativo: 'neutral' }
 
 export function SupplierStatusBadge({ status, module }: { status: SupplierStatus; module?: Module }) {
   const current = useModule()
