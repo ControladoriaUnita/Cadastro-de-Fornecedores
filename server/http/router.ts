@@ -7,7 +7,7 @@
  *  - toda requisição que altera dados exige o cabeçalho X-Requested-With (barra CSRF entre sites)
  *  - entradas validadas com Zod; erros internos nunca vazam detalhes
  */
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { z, ZodError, type ZodTypeAny } from 'zod'
 import {
   commentSchema,
@@ -331,7 +331,20 @@ portalRoute('GET', '/portal/me/documents/:id/file', async (deps, inviteId, c) =>
 
 // ----------------------------------------------------------------------------- equipe
 
-staff('GET', '/me', async (deps) => ({ user: toUserDTO(deps.ctx.actor) }))
+staff('GET', '/me', async (deps) => {
+  const [u] = await deps.db.select({ toursSeen: schema.users.toursSeen }).from(schema.users).where(eq(schema.users.id, deps.ctx.actor.id))
+  return { user: { ...toUserDTO(deps.ctx.actor), toursSeen: u?.toursSeen ?? [] } }
+})
+/** Marca a trilha de apresentação como vista (concluída ou pulada). */
+staff('POST', '/me/tours/:key', async (deps, c) => {
+  const key = c.params.key ?? ''
+  if (!/^[\w.:-]{1,60}$/.test(key)) throw new AppError('INVALID_TOUR', 'Trilha inválida.', 422)
+  await deps.db
+    .update(schema.users)
+    .set({ toursSeen: sql`array(select distinct unnest(array_append(${schema.users.toursSeen}, ${key})))` })
+    .where(eq(schema.users.id, deps.ctx.actor.id))
+  return { ok: true }
+})
 staff('GET', '/dashboard', async (deps, c) => getDashboard(deps, moduleParam(c)))
 staff('GET', '/lookup/:document', async (deps, c) => suppliersUC.lookupDocument(deps, parse(documentNumberSchema, c.params.document)), undefined, byLookup)
 

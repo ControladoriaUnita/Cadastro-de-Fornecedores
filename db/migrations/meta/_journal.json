@@ -85,6 +85,13 @@
       "when": 1796303028271,
       "tag": "0011_aviso_vencidos",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796314194757,
+      "tag": "0012_tour",
+      "breakpoints": true
     }
   ]
 }

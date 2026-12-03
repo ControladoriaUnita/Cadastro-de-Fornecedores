@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { categoryDocs, categoryIssues, normalizeCategories } from './categories'
 import { performanceStatusFor } from './evaluation'
+import { buildTour, tourProfile } from './tours'
 import { evaluationSchema } from '../contracts'
 import { formatDocument, isValidCnpj, isValidCpf, personKindOf } from './document-number'
 import { documentChecklist, expiryState } from './documents'
@@ -347,5 +348,27 @@ describe('categorias de atuação', () => {
 describe('escalonamento por nota baixa', () => {
   it('1ª notificado, 2ª reunião, 3ª em diante bloqueado', () => {
     expect([0, 1, 2, 3, 7].map(performanceStatusFor)).toEqual(['normal', 'notificado', 'reuniao', 'bloqueado', 'bloqueado'])
+  })
+})
+
+describe('trilha de apresentação', () => {
+  const pj = (k: string) => permissionsFor([k], DEFAULT_ROLES)
+  const none = { pj: [], pf: [] }
+  it('perfil pelo que a pessoa pode fazer', () => {
+    expect(tourProfile({ ...none, pj: pj('obra') })).toBe('obra')
+    expect(tourProfile({ ...none, pj: pj('analista') })).toBe('analista')
+    expect(tourProfile({ ...none, pj: pj('aprovador') })).toBe('aprovador')
+    expect(tourProfile({ ...none, pj: pj('dev-pj') })).toBe('gestor')
+    expect(tourProfile(none)).toBeNull()
+  })
+  it('Obra vê só as telas dela; aprovação vê a validação; chave muda com o perfil', () => {
+    const obra = buildTour({ ...none, pj: pj('obra') }, 'Ana')!
+    const targets = obra.steps.map((s) => s.target).filter(Boolean)
+    expect(targets).toEqual(['nav:/solicitacoes', 'nav:/avaliar', 'user'])
+    expect(obra.steps[0]!.title).toContain('Ana')
+    const apr = buildTour({ ...none, pj: pj('aprovador') }, 'Bia')!
+    expect(apr.steps.map((s) => s.target)).toContain('nav:/validacao')
+    expect(apr.steps.map((s) => s.target)).not.toContain('nav:/dev')
+    expect(obra.key).not.toBe(apr.key)
   })
 })
