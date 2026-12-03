@@ -1,0 +1,1 @@
+ALTER TABLE "documents" ADD COLUMN "expired_notified_at" timestamp with time zone;
