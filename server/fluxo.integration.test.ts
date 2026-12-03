@@ -21,7 +21,7 @@ import * as requests from './application/use-cases/requests'
 import * as suppliersUC from './application/use-cases/suppliers'
 import * as worksUC from './application/use-cases/works'
 import * as settingsUC from './application/use-cases/settings'
-import { loadActor } from './infrastructure/auth'
+import { findOrCreateEntraUser, loadActor } from './infrastructure/auth'
 import * as schema from './infrastructure/db/schema'
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- dublês de teste */
@@ -502,6 +502,28 @@ describe('fluxo de cadastro (banco em memória)', () => {
     expect(mails.some((m) => /vencidos/.test(m.subject))).toBe(false)
     await db.update(schema.suppliers).set({ email: 'forn@t.com', status: 'homologado' }).where(eq(schema.suppliers.id, s0.id))
     await db.update(schema.documents).set({ expiresAt: isoIn(365) }).where(eq(schema.documents.id, cnd.id))
+  })
+
+  it('login Microsoft: conta nova entra como Obra; sem cargo ganha Obra; desativado continua bloqueado', async () => {
+    const id = await findOrCreateEntraUser(db, { oid: 'oid-novo-1', email: 'Novo.Usuario@T.com', name: 'Novo Usuário' })
+    const [u] = await db.select().from(schema.users).where(eq(schema.users.id, id))
+    expect([u.email, u.fullName, u.roles, u.active, u.entraOid]).toEqual(['novo.usuario@t.com', 'Novo Usuário', ['obra'], true, 'oid-novo-1'])
+    const actor = await loadActor(db, id, 'pj')
+    expect(actor!.permissions).toEqual(expect.arrayContaining(['request.create', 'request.read.own', 'evaluation.create']))
+    expect(actor!.permissions).not.toContain('request.analyze')
+    // segundo login: mesmo usuário, pelo Object ID
+    expect(await findOrCreateEntraUser(db, { oid: 'oid-novo-1', email: 'outro@t.com' })).toBe(id)
+    // gerente promoveu: o login não mexe nos cargos
+    await db.update(schema.users).set({ roles: ['analista'] }).where(eq(schema.users.id, id))
+    await findOrCreateEntraUser(db, { oid: 'oid-novo-1' })
+    expect((await db.select().from(schema.users).where(eq(schema.users.id, id)))[0].roles).toEqual(['analista'])
+    // cadastrado sem cargo: ganha Obra
+    await db.update(schema.users).set({ roles: [] }).where(eq(schema.users.id, id))
+    await findOrCreateEntraUser(db, { oid: 'oid-novo-1' })
+    expect((await db.select().from(schema.users).where(eq(schema.users.id, id)))[0].roles).toEqual(['obra'])
+    // desativado: bloqueado
+    await db.update(schema.users).set({ active: false }).where(eq(schema.users.id, id))
+    await expect(findOrCreateEntraUser(db, { oid: 'oid-novo-1' })).rejects.toMatchObject({ code: 'NO_ACCESS' })
   })
 
   it('obras: lista da migração, cadastro no Painel dev e só obra ativa nos campos', async () => {

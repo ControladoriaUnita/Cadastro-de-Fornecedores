@@ -3,7 +3,8 @@
  *   AUTH_MODE=dev   → seletor de usuário (só fora de produção), para testar cada papel
  *   AUTH_MODE=entra → Microsoft Entra ID (OpenID Connect, fluxo authorization code)
  * Em ambos o resultado é o mesmo cookie de sessão assinado (STAFF_COOKIE, 12 h).
- * Só entra quem foi cadastrado no Painel dev (por e-mail) e está ativo.
+ * Conta Microsoft da Unità (tenant da empresa) entra direto: quem ainda não é usuário é criado com o cargo
+ * padrão (Obra); o gerente ajusta os cargos no Painel dev. Usuário desativado continua bloqueado.
  */
 import { eq } from 'drizzle-orm'
 import { accessByModule, GLOBAL_DEV_ROLE_KEY, memberModules, type Module } from '../../shared/domain/modules'
@@ -109,15 +110,44 @@ export async function entraCallback(db: Db, code: string, state: string, cookieS
     tid?: string
     email?: string
     preferred_username?: string
+    name?: string
     nonce?: string
   }
   if (claims.tid && claims.tid !== envValue('ENTRA_TENANT_ID')) throw new AppError('ENTRA_TENANT', 'Conta de outra organização.', 403)
   if (claims.nonce !== st.sub.slice('state:'.length)) throw new AppError('ENTRA_NONCE', 'Login inválido. Tente de novo.', 400)
-  const email = (claims.email ?? claims.preferred_username ?? '').toLowerCase()
+  if (!claims.tid) throw new AppError('ENTRA_TENANT', 'Conta de outra organização.', 403)
+  return findOrCreateEntraUser(db, claims)
+}
+
+/** Cargo dado a quem entra pela primeira vez com a conta da Unità. */
+export const DEFAULT_ROLE_KEY = 'obra'
+
+/**
+ * Identifica o usuário pelo Object ID da Microsoft ou pelo e-mail. Quem não existe é criado com o cargo padrão;
+ * usuário ativo sem nenhum cargo recebe o cargo padrão. Usuário desativado continua sem acesso.
+ */
+export async function findOrCreateEntraUser(db: Db, claims: { oid?: string; email?: string; preferred_username?: string; name?: string }, now = new Date()): Promise<string> {
+  const email = (claims.email ?? claims.preferred_username ?? '').trim().toLowerCase()
   const [byOid] = claims.oid ? await db.select().from(schema.users).where(eq(schema.users.entraOid, claims.oid)) : []
   const [byEmail] = byOid ? [byOid] : email ? await db.select().from(schema.users).where(eq(schema.users.email, email)) : []
   const user = byOid ?? byEmail
-  if (!user || !user.active) throw new AppError('NO_ACCESS', 'Seu usuário ainda não tem acesso. Peça a liberação a quem administra o app.', 403)
-  await db.update(schema.users).set({ entraOid: claims.oid ?? user.entraOid, lastLoginAt: new Date() }).where(eq(schema.users.id, user.id))
+  const [defaultRole] = await db.select({ key: schema.roles.key }).from(schema.roles).where(eq(schema.roles.key, DEFAULT_ROLE_KEY))
+  const defaultRoles = defaultRole ? [DEFAULT_ROLE_KEY] : []
+  if (!user) {
+    if (!email || !email.includes('@')) throw new AppError('NO_EMAIL', 'Sua conta Microsoft não tem e-mail. Peça a liberação a quem administra o app.', 403)
+    const fullName = (claims.name ?? '').trim().slice(0, 120) || email.split('@')[0]!
+    const [created] = await db
+      .insert(schema.users)
+      .values({ email, fullName, roles: defaultRoles, active: true, entraOid: claims.oid ?? null, lastLoginAt: now })
+      .onConflictDoNothing({ target: schema.users.email })
+      .returning({ id: schema.users.id })
+    if (created) return created.id
+    return findOrCreateEntraUser(db, claims, now) // criado em paralelo por outro login
+  }
+  if (!user.active) throw new AppError('NO_ACCESS', 'Seu acesso foi desativado. Fale com quem administra o app.', 403)
+  await db
+    .update(schema.users)
+    .set({ entraOid: claims.oid ?? user.entraOid, lastLoginAt: now, ...(user.roles.length ? {} : { roles: defaultRoles }) })
+    .where(eq(schema.users.id, user.id))
   return user.id
 }
