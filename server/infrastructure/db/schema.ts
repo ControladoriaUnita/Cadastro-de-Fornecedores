@@ -32,6 +32,8 @@ export const users = pgTable('users', {
   /** Object ID do Microsoft Entra (preenchido no primeiro login) */
   entraOid: text('entra_oid').unique(),
   lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
+  /** Trilhas de apresentação já vistas (chaves de shared/domain/tours.ts) */
+  toursSeen: text('tours_seen').array().notNull().default(sql`'{}'::text[]`),
   createdAt: createdAt(),
 })
 

@@ -48,6 +48,8 @@ export interface UserDTO {
   access: Record<Module, Permission[]>
   /** Cargo Dev geral (os dois módulos) */
   globalDev: boolean
+  /** Trilhas de apresentação já vistas (só em /me) */
+  toursSeen?: string[]
 }
 
 export interface AuthConfigDTO {

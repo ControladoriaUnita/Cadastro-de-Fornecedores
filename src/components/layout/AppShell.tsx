@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { LayoutGrid, LogOut, Menu, X } from 'lucide-react'
+import { CircleHelp, LayoutGrid, LogOut, Menu, X } from 'lucide-react'
+import { GuidedTour, useTour } from './GuidedTour'
 import logoWhite from '@/assets/brand/logo-unita-white.png'
 import { useModule } from '@/app/module'
 import { NAV_BY_MODULE } from '@/app/navigation'
@@ -17,12 +18,19 @@ export function AppShell() {
   // Menu do módulo atual (se o cargo tiver o módulo) + itens comuns (Painel dev)
   const items = (hasModule(module) ? NAV_BY_MODULE[module] : []).filter((n) => n.anyOf.some(can))
   const modules = MODULES.filter(hasModule)
+  // Apresentação: abre sozinha no primeiro acesso (ou quando o perfil muda); "?" abre de novo
+  const tour = useTour(user)
+  const [touring, setTouring] = useState(false)
+  useEffect(() => {
+    if (user && tour && !(user.toursSeen ?? []).includes(tour.key)) setTouring(true)
+  }, [user, tour])
 
   const link = (n: (typeof items)[number], mobile = false) => (
     <NavLink
       key={n.to}
       to={n.to}
       end={n.end}
+      data-tour={mobile ? undefined : `nav:${n.to}`}
       onClick={() => setOpen(false)}
       className={({ isActive }) =>
         cn(
@@ -51,12 +59,23 @@ export function AppShell() {
           </nav>
           <div className="flex items-center gap-3 justify-self-end">
             {modules.length > 1 && (
-              <NavLink to="/" className="hidden items-center gap-1.5 rounded-control px-3 py-1.5 text-xs font-semibold text-ink-300 hover:bg-white/10 hover:text-white md:inline-flex" title="Voltar à escolha do módulo">
+              <NavLink to="/" data-tour="modules" className="hidden items-center gap-1.5 rounded-control px-3 py-1.5 text-xs font-semibold text-ink-300 hover:bg-white/10 hover:text-white md:inline-flex" title="Voltar à escolha do módulo">
                 <LayoutGrid className="size-4" aria-hidden /> Módulos
               </NavLink>
             )}
+            {tour && (
+              <button
+                type="button"
+                onClick={() => setTouring(true)}
+                className="rounded-control p-2 text-ink-300 hover:bg-white/10 hover:text-white"
+                aria-label="Rever a apresentação do app"
+                title="Rever a apresentação do app"
+              >
+                <CircleHelp className="size-5" />
+              </button>
+            )}
             {user && (
-              <div className="hidden text-right leading-tight md:block">
+              <div data-tour="user" className="hidden text-right leading-tight md:block">
                 <p className="text-sm font-semibold text-white">{user.fullName}</p>
                 <p className="text-xs text-ink-400">{user.roleNames.join(' · ')}</p>
               </div>
@@ -95,6 +114,7 @@ export function AppShell() {
       <main className="mx-auto max-w-[1400px] px-4 pt-6 pb-16 lg:px-6">
         <Outlet />
       </main>
+      {user && <GuidedTour user={user} open={touring} onClose={() => setTouring(false)} />}
     </div>
   )
 }
