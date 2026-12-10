@@ -194,6 +194,14 @@ export async function updateRiskRules(deps: UseCaseDeps, input: z.infer<typeof r
  * O "Dev geral" (cargo dev, sem módulo) aparece nos dois painéis, só para consulta.
  */
 const manageUsers = (deps: UseCaseDeps) => requirePermission(deps.ctx.actor, PERMISSIONS.usersManage)
+/**
+ * Mudar usuários e cargos é só da gerência e do Dev (quem tem também o Painel dev).
+ * Quem só tem "Gerir usuários e cargos" (ex.: analista) vê, mas não se promove nem mexe nas funções dos cargos.
+ */
+const changeAccess = (deps: UseCaseDeps) => {
+  manageUsers(deps)
+  requirePermission(deps.ctx.actor, PERMISSIONS.devPanel)
+}
 const currentModule = (deps: UseCaseDeps): Module => deps.ctx.module ?? 'pj'
 
 async function moduleRoleKeys(db: Db, module: Module): Promise<Set<string>> {
@@ -229,7 +237,7 @@ async function activeGlobalDevs(db: Db, exceptUserId: string | null) {
  * Se o e-mail já existe (pessoa de outro módulo), só acrescenta os cargos deste módulo.
  */
 export async function saveUser(deps: UseCaseDeps, id: string | null, input: z.infer<typeof teamUserSchema>) {
-  manageUsers(deps)
+  changeAccess(deps)
   const module = currentModule(deps)
   const actor = deps.ctx.actor
   const keys = await moduleRoleKeys(deps.db, module)
@@ -298,7 +306,7 @@ export async function listRoles(deps: UseCaseDeps): Promise<RoleDTO[]> {
 }
 
 export async function saveRole(deps: UseCaseDeps, key: string | null, input: z.infer<typeof roleSchema>): Promise<RoleDTO[]> {
-  manageUsers(deps)
+  changeAccess(deps)
   const module = currentModule(deps)
   const now = deps.ctx.now()
   const values = { name: input.name, description: input.description ?? null, permissions: [...new Set(input.permissions)], updatedAt: now }
@@ -323,7 +331,7 @@ export async function saveRole(deps: UseCaseDeps, key: string | null, input: z.i
 }
 
 export async function deleteRole(deps: UseCaseDeps, key: string): Promise<RoleDTO[]> {
-  manageUsers(deps)
+  changeAccess(deps)
   const [current] = await deps.db.select().from(roles).where(eq(roles.key, key))
   if (!current || current.module !== currentModule(deps)) throw notFound('Cargo')
   if (current.system) throw new AppError('SYSTEM_ROLE', 'O cargo Dev é de sistema e não pode ser apagado.', 422)

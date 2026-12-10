@@ -335,11 +335,11 @@ describe('categorias de atuação', () => {
     const data = { frota: [{ id: 'abc123', plate: 'ABC1D23' }], destinos: [{ id: 'dst001', kind: 'att', name: 'Aterro X', cnpj: '11.222.333/0001-82' }] }
     const issues = categoryIssues(['cacambas'], data, [])
     expect(issues).toEqual(
-      expect.arrayContaining([expect.stringContaining('Frota cadastrada nº 1: envie Carteirinha SPRegula'), expect.stringContaining('Destinos finais nº 1: CNPJ inválido')]),
+      expect.arrayContaining([expect.stringContaining('Frota cadastrada nº 1: envie Licença municipal do veículo'), expect.stringContaining('Destinos finais nº 1: CNPJ inválido')]),
     )
     const ok = (name: string, key: string) => ({ documentTypeName: name, itemKey: key, reviewStatus: 'aprovado' as const, expiry: 'valido' as const })
     const full = { ...data, destinos: [{ ...data.destinos[0]!, cnpj: '11222333000181' }] }
-    const docs = [ok('Carteirinha SPRegula / Licença municipal', 'frota:abc123'), ok('LO do destino final', 'destinos:dst001'), ok('CTF/IBAMA do destino final', 'destinos:dst001')]
+    const docs = [ok('Licença municipal do veículo (SPRegula / AMLURB)', 'frota:abc123'), ok('LO do destino final', 'destinos:dst001'), ok('CTF/IBAMA do destino final', 'destinos:dst001')]
     expect(categoryIssues(['cacambas'], full, docs)).toEqual([])
     expect(categoryIssues(['cacambas'], full, [{ ...docs[0]!, expiry: 'vencido' as const }, ...docs.slice(1)])).toEqual([expect.stringContaining('vencido')])
   })

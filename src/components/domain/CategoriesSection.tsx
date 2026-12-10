@@ -5,7 +5,7 @@
  */
 import { useState, type ReactNode } from 'react'
 import { AlertTriangle, Eye, Plus, Save, Trash2 } from 'lucide-react'
-import type { DocumentDTO, ItemTypeDTO } from '@shared/contracts'
+import type { DocumentDTO, ItemTypeDTO, RequirementDTO } from '@shared/contracts'
 import {
   categoryByKey,
   childrenOf,
@@ -21,7 +21,7 @@ import { formatDocument } from '@shared/domain/document-number'
 import { Alert, Badge, Button, Field, Input, Select } from '@/components/ui'
 import { formatDate, formatDateTime } from '@/utils/format'
 import { ExpiryBadge, ReviewBadge } from './badges'
-import { UploadRow, type UploadValues } from './DocumentList'
+import { DocumentList, UploadRow, type UploadValues } from './DocumentList'
 
 interface Props {
   categories: string[]
@@ -36,6 +36,9 @@ interface Props {
   itemTypes?: ItemTypeDTO[]
   /** Ações por documento de item (conferência da equipe) */
   renderActions?: (doc: DocumentDTO) => ReactNode
+  /** Portal: exigências das categorias (group = rótulo da categoria), anexadas dentro de cada categoria */
+  requirements?: RequirementDTO[]
+  onNotApplicable?: (documentTypeId: string, justification: string) => Promise<unknown>
 }
 
 const newId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^\w-]/g, '').slice(0, 36)
@@ -85,7 +88,7 @@ function fieldValue(repeater: CategoryRepeater, item: RepeaterItem, key: string)
 }
 
 export function CategoriesSection(props: Props) {
-  const { documents, fileUrl, onSave, onUpload, itemTypes, renderActions, issues = [] } = props
+  const { documents, fileUrl, onSave, onUpload, itemTypes, renderActions, requirements = [], onNotApplicable, issues = [] } = props
   const editable = !!onSave
   const [sel, setSel] = useState<string[]>(() => normalizeCategories(props.categories))
   const [data, setData] = useState<CategoryData>(() => (props.categoryData ?? {}) as CategoryData)
@@ -94,24 +97,23 @@ export function CategoriesSection(props: Props) {
   const [savedMsg, setSavedMsg] = useState(false)
   const savedItems = new Set(repeatersOf(props.categories).flatMap((r) => (((props.categoryData as CategoryData)[r.key] as RepeaterItem[] | undefined) ?? []).map((it) => itemKey(r.key, it.id))))
 
+  // Marcar/desmarcar salva na hora, para os campos de anexo da categoria aparecerem logo
   const toggle = (key: string, on: boolean) => {
-    setSavedMsg(false)
-    setSel((cur) => {
-      if (on) return normalizeCategories([...cur, key])
-      const drop = new Set([key, ...childrenOf(key).map((c) => c.key)])
-      return cur.filter((k) => !drop.has(k))
-    })
+    const drop = new Set([key, ...childrenOf(key).map((c) => c.key)])
+    const next = on ? normalizeCategories([...sel, key]) : sel.filter((k) => !drop.has(k))
+    setSel(next)
+    void save(next)
   }
   const setField = (k: string, v: unknown) => (setSavedMsg(false), setData((d) => ({ ...d, [k]: v })))
   const items = (r: CategoryRepeater) => ((data as Record<string, unknown>)[r.key] as RepeaterItem[] | undefined) ?? []
   const setItems = (r: CategoryRepeater, list: RepeaterItem[]) => setField(r.key, list)
 
-  const save = async () => {
+  const save = async (categories = sel) => {
     if (!onSave) return
     setBusy(true)
     setError(null)
     try {
-      await onSave(sel, data)
+      await onSave(categories, data)
       setSavedMsg(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao salvar.')
@@ -165,7 +167,8 @@ export function CategoriesSection(props: Props) {
       {/* Avisos, campos e listas das categorias marcadas */}
       {shown.map((k) => {
         const c = categoryByKey(k)!
-        if (!c.notice && !c.fields?.length && !c.repeaters?.length) return null
+        const reqs = requirements.filter((r) => r.group === c.label)
+        if (!c.notice && !c.fields?.length && !c.repeaters?.length && !reqs.length) return null
         return (
           <section key={k} className="space-y-3">
             <h4 className="text-sm font-semibold">{c.label}</h4>
@@ -191,6 +194,7 @@ export function CategoriesSection(props: Props) {
                 </Field>
               ),
             )}
+            {reqs.length > 0 && <DocumentList requirements={reqs} documents={documents} fileUrl={fileUrl} onUpload={onUpload} onNotApplicable={onNotApplicable} />}
             {c.repeaters?.map((r) => (
               <div key={r.key} className="space-y-3">
                 <p className="text-sm font-medium">{r.label}</p>
@@ -261,10 +265,10 @@ export function CategoriesSection(props: Props) {
       )}
       {editable && (
         <div className="flex flex-wrap items-center gap-3">
-          <Button variant="primary" icon={<Save className="size-4" />} loading={busy} onClick={save}>
+          <Button variant="primary" icon={<Save className="size-4" />} loading={busy} onClick={() => save()}>
             Salvar categorias
           </Button>
-          {savedMsg && !busy && <span className="text-sm text-success">Categorias salvas. Os documentos exigidos foram atualizados abaixo.</span>}
+          {savedMsg && !busy && <span className="text-sm text-success">Categorias salvas.</span>}
           {error && <span className="text-sm text-error">{error}</span>}
         </div>
       )}

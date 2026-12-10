@@ -50,16 +50,17 @@ export function AppShell() {
         <div className="grid h-16 grid-cols-[auto_1fr_auto] items-center gap-4 px-4 lg:px-6">
           <div className="flex shrink-0 items-center gap-3">
             <NavLink to="/" aria-label="Início — escolher o módulo">
-              <img src={logoWhite} alt="Unità Engenharia" className="h-8" />
+              <img src={logoWhite} alt="Unità Engenharia" className="h-7 sm:h-8" />
             </NavLink>
             <span className="hidden border-l border-white/20 pl-3 text-xs font-semibold tracking-wider text-primary uppercase sm:inline">{MODULE_INFO[module].label}</span>
           </div>
-          <nav className="hidden min-w-0 justify-self-center gap-1 overflow-x-auto [scrollbar-width:none] lg:flex" aria-label="Principal">
-            {items.map((n) => link(n))}
+          <nav className="hidden min-w-0 overflow-x-auto [scrollbar-width:none] xl:block" aria-label="Principal">
+            {/* w-max + mx-auto: centraliza quando cabe e rola (sem sobrepor) quando não cabe */}
+            <div className="mx-auto flex w-max gap-1">{items.map((n) => link(n))}</div>
           </nav>
-          <div className="flex items-center gap-3 justify-self-end">
+          <div className="col-start-3 flex shrink-0 items-center gap-2 justify-self-end sm:gap-3">
             {modules.length > 1 && (
-              <NavLink to="/" data-tour="modules" className="hidden items-center gap-1.5 rounded-control px-3 py-1.5 text-xs font-semibold text-ink-300 hover:bg-white/10 hover:text-white md:inline-flex" title="Voltar à escolha do módulo">
+              <NavLink to="/" data-tour="modules" className="hidden items-center gap-1.5 rounded-control px-3 py-1.5 text-xs font-semibold text-ink-300 hover:bg-white/10 hover:text-white lg:inline-flex" title="Voltar à escolha do módulo">
                 <LayoutGrid className="size-4" aria-hidden /> Módulos
               </NavLink>
             )}
@@ -75,9 +76,9 @@ export function AppShell() {
               </button>
             )}
             {user && (
-              <div data-tour="user" className="hidden text-right leading-tight md:block">
-                <p className="text-sm font-semibold text-white">{user.fullName}</p>
-                <p className="text-xs text-ink-400">{user.roleNames.join(' · ')}</p>
+              <div data-tour="user" className="hidden max-w-48 text-right leading-tight xl:block">
+                <p className="truncate text-sm font-semibold text-white">{user.fullName}</p>
+                <p className="truncate text-xs text-ink-400">{user.roleNames.join(' · ')}</p>
               </div>
             )}
             <Button variant="inverse" size="sm" icon={<LogOut className="size-4" />} onClick={signOut} className="hidden sm:inline-flex">
@@ -85,7 +86,7 @@ export function AppShell() {
             </Button>
             <button
               type="button"
-              className="rounded-control p-2 text-ink-200 hover:bg-white/10 lg:hidden"
+              className="rounded-control p-2 text-ink-200 hover:bg-white/10 xl:hidden"
               aria-label={open ? 'Fechar menu' : 'Abrir menu'}
               aria-expanded={open}
               onClick={() => setOpen((v) => !v)}
@@ -95,9 +96,15 @@ export function AppShell() {
           </div>
         </div>
         {open && (
-          <nav className="space-y-1 border-t border-white/10 px-4 py-3 lg:hidden" aria-label="Principal (celular)">
+          <nav className="space-y-1 border-t border-white/10 px-4 py-3 xl:hidden" aria-label="Principal (celular)">
             {modules.length > 1 && (
               <p className="px-4 pb-1 text-xs font-semibold tracking-wider text-ink-400 uppercase">{MODULE_INFO[module].label}</p>
+            )}
+            {user && (
+              <div className="px-4 pb-2 leading-tight">
+                <p className="text-sm font-semibold text-white">{user.fullName}</p>
+                <p className="text-xs text-ink-400">{user.roleNames.join(' · ')}</p>
+              </div>
             )}
             {items.map((n) => link(n, true))}
             {modules.length > 1 && (

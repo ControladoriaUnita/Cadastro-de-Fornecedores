@@ -52,7 +52,7 @@ export const PERMISSION_INFO: Record<Permission, { group: string; label: string;
   'evaluation.create': { group: 'Fornecedores', label: 'Avaliar fornecedores', description: 'Tela "Avaliar": dar notas aos fornecedores homologados (sem ver documentos nem risco).' },
   'model.read': { group: 'Configurações', label: 'Ver modelos', description: 'Consultar os modelos de fornecedor e documentos exigidos.' },
   'settings.manage': { group: 'Configurações', label: 'Editar configurações', description: 'Modelos, tipos de documento, critérios de avaliação e regras de risco.' },
-  'users.manage': { group: 'Administração', label: 'Gerir usuários e cargos', description: 'Criar usuários, cargos e definir permissões.' },
+  'users.manage': { group: 'Administração', label: 'Gerir usuários e cargos', description: 'Ver usuários e cargos. Criar, promover e mudar permissões exige também o Painel dev (gerência e Dev).' },
   'dev.panel': { group: 'Administração', label: 'Painel dev', description: 'Diagnóstico das integrações e e-mails enviados.' },
 }
 
