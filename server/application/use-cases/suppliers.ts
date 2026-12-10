@@ -63,7 +63,7 @@ export async function lookupDocument(deps: UseCaseDeps, document: string): Promi
       : Promise.resolve({ company: null, error: null })
 
   const existingP = deps.db
-    .select({ id: suppliers.id, legalName: suppliers.legalName, status: suppliers.status })
+    .select({ id: suppliers.id, legalName: suppliers.legalName, status: suppliers.status, uauCodPes: suppliers.uauCodPes })
     .from(suppliers)
     .where(eq(suppliers.document, document))
     .then(async ([s]) => {
@@ -73,11 +73,16 @@ export async function lookupDocument(deps: UseCaseDeps, document: string): Promi
         .from(requests)
         .where(and(eq(requests.supplierId, s.id), notInArray(requests.status, CLOSED_STATUSES)))
         .limit(1)
-      return { id: s.id, legalName: s.legalName, status: s.status as SupplierStatus, openRequestId: open?.id ?? null, openRequestNumber: open?.number ?? null }
+      return { id: s.id, legalName: s.legalName, status: s.status as SupplierStatus, uauCodPes: s.uauCodPes, openRequestId: open?.id ?? null, openRequestNumber: open?.number ?? null }
     })
 
-  const [company, existing, uau] = await Promise.all([companyP, existingP, checkUauPerson(deps.uau, document)])
-  return { document, personKind: kind, company: company.company, companyError: company.error, existing, uau }
+  const [company, found, live] = await Promise.all([companyP, existingP, checkUauPerson(deps.uau, document)])
+  const { uauCodPes, ...existing } = found ?? { uauCodPes: null }
+  // Regra: quem está na base de Fornecedores (com código do UAU ou já fora de "Em cadastro") está no UAU,
+  // mesmo que a consulta ao vivo não ache (ou falhe).
+  const inUau = !!found && (uauCodPes != null || found.status !== 'em_cadastro')
+  const uau = live.found || !inUau ? live : { found: true, codPes: uauCodPes, name: found!.legalName, error: null }
+  return { document, personKind: kind, company: company.company, companyError: company.error, existing: found ? (existing as NonNullable<DocumentLookupDTO['existing']>) : null, uau }
 }
 
 // ----------------------------------------------------------------------------- lista e ficha
