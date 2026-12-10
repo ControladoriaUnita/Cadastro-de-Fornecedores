@@ -37,6 +37,6 @@ export async function saveWork(deps: UseCaseDeps, id: string | null, input: z.in
 /** Confere que a obra escolhida existe e está ativa; devolve o nome como está no cadastro. */
 export async function resolveWorkName(db: Db, name: string): Promise<string> {
   const [w] = await db.select({ name: works.name, active: works.active }).from(works).where(sql`lower(${works.name}) = lower(${name.trim()})`)
-  if (!w || !w.active) throw new AppError('WORK_NOT_FOUND', `Obra "${name}" não está no cadastro de obras ativas. Escolha uma da lista ou peça o cadastro no Painel dev.`, 422)
+  if (!w || !w.active) throw new AppError('WORK_NOT_FOUND', `Obra "${name}" não está no cadastro de obras ativas. Escolha uma da lista ou peça o cadastro na Gestão.`, 422)
   return w.name
 }

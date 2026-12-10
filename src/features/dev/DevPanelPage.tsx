@@ -483,7 +483,7 @@ export default function DevPanelPage({ module = 'pj' }: { module?: Module }) {
   return (
     <>
       <PageHeader
-        eyebrow={`Painel dev · ${MODULE_INFO[module].label}`}
+        eyebrow={`Gestão · ${MODULE_INFO[module].label}`}
         title="Administração"
         description={`Usuários, cargos e permissões${module === 'pj' ? ', catálogos, regras' : ', tipos de documento'} e integrações do módulo ${MODULE_INFO[module].label}. Os modelos ficam na aba Modelos.`}
       />

@@ -64,7 +64,7 @@ export const NAV_BY_MODULE: Record<Module, NavItem[]> = {
     { to: PATHS.certifications, label: 'Certificação', icon: BadgeCheck, anyOf: [P.supplierRead] },
     { to: PATHS.validation, label: 'Validação ERP', icon: ServerCog, anyOf: [P.requestApprove] },
     { to: PATHS.models, label: 'Modelos', icon: FileStack, anyOf: [P.modelRead] },
-    { to: PATHS.dev, label: 'Painel dev', icon: Settings, anyOf: [P.devPanel, P.usersManage, P.settingsManage] },
+    { to: PATHS.dev, label: 'Gestão', icon: Settings, anyOf: [P.devPanel, P.usersManage, P.settingsManage] },
   ],
   pf: [
     { to: PATHS.pfDashboard, label: 'Painel', icon: LayoutDashboard, anyOf: [P.supplierRead], end: true },
@@ -72,7 +72,7 @@ export const NAV_BY_MODULE: Record<Module, NavItem[]> = {
     { to: PATHS.pfPeople, label: 'Pessoas', icon: Users, anyOf: [P.supplierRead] },
     { to: PATHS.pfValidation, label: 'Validação ERP', icon: ServerCog, anyOf: [P.requestApprove] },
     { to: PATHS.pfModels, label: 'Modelos', icon: FileStack, anyOf: [P.modelRead] },
-    { to: PATHS.pfDev, label: 'Painel dev', icon: Settings, anyOf: [P.devPanel, P.usersManage, P.settingsManage] },
+    { to: PATHS.pfDev, label: 'Gestão', icon: Settings, anyOf: [P.devPanel, P.usersManage, P.settingsManage] },
   ],
 }
 

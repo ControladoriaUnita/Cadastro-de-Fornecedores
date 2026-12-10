@@ -416,7 +416,7 @@ export function UsersManager() {
     <Card>
       <CardHeader
         title={`Usuários · ${MODULE_INFO[module].label}`}
-        description="Pessoas com cargo neste módulo. A mesma pessoa pode ter cargos no outro módulo, geridos no Painel dev de lá. No login Microsoft, o e-mail precisa ser o mesmo da conta."
+        description="Pessoas com cargo neste módulo. A mesma pessoa pode ter cargos no outro módulo, geridos na Gestão de lá. No login Microsoft, o e-mail precisa ser o mesmo da conta."
         actions={
           canChange && (
             <Button

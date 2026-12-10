@@ -52,8 +52,8 @@ export const PERMISSION_INFO: Record<Permission, { group: string; label: string;
   'evaluation.create': { group: 'Fornecedores', label: 'Avaliar fornecedores', description: 'Tela "Avaliar": dar notas aos fornecedores homologados (sem ver documentos nem risco).' },
   'model.read': { group: 'Configurações', label: 'Ver modelos', description: 'Consultar os modelos de fornecedor e documentos exigidos.' },
   'settings.manage': { group: 'Configurações', label: 'Editar configurações', description: 'Modelos, tipos de documento, critérios de avaliação e regras de risco.' },
-  'users.manage': { group: 'Administração', label: 'Gerir usuários e cargos', description: 'Ver usuários e cargos. Criar, promover e mudar permissões exige também o Painel dev (gerência e Dev).' },
-  'dev.panel': { group: 'Administração', label: 'Painel dev', description: 'Diagnóstico das integrações e e-mails enviados.' },
+  'users.manage': { group: 'Administração', label: 'Gerir usuários e cargos', description: 'Ver usuários e cargos. Criar, promover e mudar permissões exige também a permissão Gestão (gerência e Dev).' },
+  'dev.panel': { group: 'Administração', label: 'Gestão', description: 'Diagnóstico das integrações e e-mails enviados.' },
 }
 
 /** Chave do cargo de sistema com todas as permissões. */
@@ -96,8 +96,8 @@ export const DEFAULT_ROLES: RoleDefinition[] = [
     module: 'pj',
   },
   { key: DEV_ROLE_KEY, name: 'Dev geral', description: 'Acesso total aos dois módulos (Fornecedores/PJ e Pessoas Físicas/PF).', permissions: ALL_PERMISSIONS, module: null },
-  { key: 'dev-pj', name: 'Dev PJ', description: 'Acesso total ao módulo Fornecedores/PJ, inclusive o Painel dev do módulo.', permissions: ALL_PERMISSIONS, module: 'pj' },
-  { key: 'dev-pf', name: 'Dev PF', description: 'Acesso total ao módulo Pessoas Físicas/PF, inclusive o Painel dev do módulo.', permissions: ALL_PERMISSIONS, module: 'pf' },
+  { key: 'dev-pj', name: 'Dev PJ', description: 'Acesso total ao módulo Fornecedores/PJ, inclusive a Gestão do módulo.', permissions: ALL_PERMISSIONS, module: 'pj' },
+  { key: 'dev-pf', name: 'Dev PF', description: 'Acesso total ao módulo Pessoas Físicas/PF, inclusive a Gestão do módulo.', permissions: ALL_PERMISSIONS, module: 'pf' },
 ]
 
 /** Soma as permissões dos cargos do usuário. O cargo dev sempre vale tudo. */
