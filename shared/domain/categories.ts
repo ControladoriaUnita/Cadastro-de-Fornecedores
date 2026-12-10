@@ -60,6 +60,7 @@ export const DESTINATION_KINDS = { aterro: 'Aterro', usina: 'Usina de reciclagem
 
 const LO = 'Licença de Operação (LO)'
 const CTF = 'Certificado de Regularidade CTF/IBAMA'
+const ALVARA = 'Alvará de funcionamento'
 
 export const CATEGORIES: Category[] = [
   {
@@ -75,11 +76,11 @@ export const CATEGORIES: Category[] = [
     key: 'laboratorio',
     label: 'Serviços Laboratoriais',
     docs: [
-      { type: 'Acreditação Cgcre/Inmetro', required: true, instructions: 'Com o escopo de ensaios.' },
-      { type: 'Relatório de auditoria', required: true, alternativeOf: 'Acreditação Cgcre/Inmetro', instructions: 'Sem acreditação: relatório de auditoria conforme os critérios do Anexo 7 do SiAC vigente.' },
-      { type: 'Competência dos responsáveis técnicos', required: true, multiple: true },
+      { type: 'Acreditação Cgcre/Inmetro', required: true, instructions: 'Com o escopo correspondente aos ensaios pretendidos. A Unità verifica a situação e a abrangência da acreditação.' },
+      { type: 'Relatório de auditoria', required: true, alternativeOf: 'Acreditação Cgcre/Inmetro', instructions: 'Sem acreditação: relatório de auditoria conforme os critérios do Anexo 7 do SiAC vigente. A homologação só ocorre com conclusão satisfatória da auditoria.' },
+      { type: 'Competência dos responsáveis técnicos', required: true, multiple: true, instructions: 'Certificados de formação, registros em carteira de trabalho, currículos ou outros documentos tecnicamente pertinentes.' },
       { type: 'Relação dos equipamentos', required: true },
-      { type: 'Certificados de calibração dos equipamentos', required: true, multiple: true, instructions: 'Informe a validade do certificado mais próximo de vencer.' },
+      { type: 'Certificados de calibração dos equipamentos', required: true, multiple: true, instructions: 'Vigentes e rastreados à RBC/Inmetro. Informe a validade do certificado mais próximo de vencer.' },
     ],
   },
   {
@@ -88,8 +89,9 @@ export const CATEGORIES: Category[] = [
     docs: [
       { type: 'Registro no CREA/CAU', required: true, instructions: 'Da empresa e dos profissionais.' },
       { type: 'Capacidade técnica / Portfólio', required: true },
-      { type: 'ART ou RRT', required: false, instructions: 'Opcional no cadastro; obrigatório por contrato.' },
+      { type: 'ART ou RRT', required: false, instructions: 'Opcional no cadastro; obrigatório por contrato, quando legalmente exigível.' },
     ],
+    fields: [{ key: 'techRequirements', label: 'Declaro atender aos requisitos técnicos e metodológicos estabelecidos para a contratação', kind: 'accept', required: true }],
   },
   {
     key: 'materiais',
@@ -97,7 +99,7 @@ export const CATEGORIES: Category[] = [
     description: 'Escolha também os tipos de material.',
     docs: [
       { type: 'Certificado PSQ', required: true, instructions: 'Para quem participa do PSQ (Programa Setorial da Qualidade).' },
-      { type: 'Relatório de ensaio do produto', required: true, alternativeOf: 'Certificado PSQ', instructions: 'Não participa do PSQ: comprovante de ensaio técnico atestando conformidade com as normas ABNT.' },
+      { type: 'Relatório de ensaio do produto', required: true, alternativeOf: 'Certificado PSQ', instructions: 'Não participa do PSQ: comprovante de ensaio técnico recente, emitido por laboratório acreditado, atestando conformidade e desempenho conforme as normas ABNT.' },
       { type: 'Certificações complementares', required: false, multiple: true, instructions: 'SiMaC, ABCP, CCB, ISO 9001, Inmetro.' },
     ],
   },
@@ -118,8 +120,8 @@ export const CATEGORIES: Category[] = [
     docs: [{ type: CTF, required: true }],
     fields: [{ key: 'dofDeclaration', label: 'Declaro possuir DOF vinculado à NF para madeiras nativas', kind: 'accept', required: true }],
   },
-  { key: 'usina_concreto', parent: 'materiais', label: 'Usina de Concreto', docs: [{ type: LO, required: true }, { type: CTF, required: true }] },
-  { key: 'aco', parent: 'materiais', label: 'Indústria de Aço / Metalúrgica (corte e dobra / estruturas)', docs: [{ type: LO, required: true }, { type: CTF, required: true }] },
+  { key: 'usina_concreto', parent: 'materiais', label: 'Usina de Concreto', docs: [{ type: LO, required: true }, { type: CTF, required: true }, { type: ALVARA, required: true }] },
+  { key: 'aco', parent: 'materiais', label: 'Indústria de Aço / Metalúrgica (corte e dobra / estruturas)', docs: [{ type: LO, required: true }, { type: CTF, required: true }, { type: ALVARA, required: true }] },
   { key: 'outros_materiais', parent: 'materiais', label: 'Outros materiais (geral)', description: 'Não exige documentos ambientais adicionais.' },
   { key: 'locacao', label: 'Locação de Equipamentos e Caçambas', description: 'Escolha também o tipo de locação.' },
   {
@@ -147,7 +149,7 @@ export const CATEGORIES: Category[] = [
         label: 'Frota cadastrada',
         addLabel: 'Adicionar caminhão',
         fields: [{ key: 'plate', label: 'Placa do veículo', kind: 'text' }],
-        docs: ['Carteirinha SPRegula / Licença municipal'],
+        docs: ['Licença municipal do veículo (SPRegula / AMLURB)'],
       },
       {
         key: 'destinos',
@@ -207,6 +209,7 @@ export const categoryDataSchema = z
   .object({
     anmProcess: z.string().trim().max(60).optional(),
     dofDeclaration: z.boolean().optional(),
+    techRequirements: z.boolean().optional(),
     frota: z.array(repeaterItemSchema).max(200).optional(),
     destinos: z.array(repeaterItemSchema).max(100).optional(),
   })

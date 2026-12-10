@@ -434,7 +434,7 @@ export default function PortalPage() {
 
         {d.personKind === 'PJ' && (
           <Card>
-            <CardHeader title="2. Categorias de atuação" description="Marque uma ou mais categorias. Elas definem os documentos e informações exigidos na seção 3." />
+            <CardHeader title="2. Categorias de atuação" description="Marque uma ou mais categorias. Os documentos de cada uma aparecem logo abaixo para anexar." />
             <CardBody>
               <CategoriesSection
                 categories={d.categories}
@@ -442,6 +442,13 @@ export default function PortalPage() {
                 documents={d.documents}
                 issues={d.categoryIssues}
                 itemTypes={d.itemTypes}
+                requirements={d.requirements.filter((r) => r.group)}
+                onNotApplicable={
+                  d.canEdit
+                    ? async (documentTypeId, justification) =>
+                        setData(await api<PortalDataDTO>('/portal/me/documents/not-applicable', { method: 'POST', body: { documentTypeId, justification } }))
+                    : undefined
+                }
                 fileUrl={(doc) => `/api/portal/me/documents/${doc.id}/file`}
                 onSave={d.canEdit ? async (categories, categoryData) => setData(await api<PortalDataDTO>('/portal/me/categories', { method: 'PUT', body: { categories, categoryData } })) : undefined}
                 onUpload={
@@ -459,7 +466,7 @@ export default function PortalPage() {
           <CardHeader title={d.personKind === 'PJ' ? '3. Documentos' : '2. Documentos'} description="Envie PDF ou imagem legível. Cada envio substitui o anterior do mesmo tipo (exceto onde aceita vários arquivos)." />
           <CardBody>
             <DocumentList
-              requirements={d.requirements}
+              requirements={d.personKind === 'PJ' ? d.requirements.filter((r) => !r.group) : d.requirements}
               documents={d.documents}
               fileUrl={(doc) => `/api/portal/me/documents/${doc.id}/file`}
               onUpload={

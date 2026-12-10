@@ -130,7 +130,7 @@ async function answerAll(deps: any, id: string) {
 }
 /** Categoria "Projetos": marca no portal e envia os dois documentos obrigatórios dela. */
 async function chooseProjetos(inviteId: string) {
-  await portal.saveCategories(supplierPortal(), inviteId, { categories: ['projetos'], categoryData: {} })
+  await portal.saveCategories(supplierPortal(), inviteId, { categories: ['projetos'], categoryData: { techRequirements: true } })
   const d = await portal.portalData(supplierPortal(), inviteId)
   for (const r of d.requirements.filter((x: any) => x.group && x.required)) {
     await portal.portalUpload(supplierPortal(), inviteId, { file: pdf(`${r.name}.pdf`), documentTypeId: r.documentTypeId, issuedAt: null, expiresAt: null })
@@ -556,7 +556,7 @@ describe('fluxo de cadastro (banco em memória)', () => {
 
     it('cada módulo tem cargos próprios; Dev geral vale nos dois, Dev do módulo só no dele', async () => {
       const base = await staff(users.analista, 'pf')
-      const asPfAdmin = { ...base, ctx: { ...base.ctx, actor: { ...base.ctx.actor, permissions: ['users.manage'] } } }
+      const asPfAdmin = { ...base, ctx: { ...base.ctx, actor: { ...base.ctx.actor, permissions: ['users.manage', 'dev.panel'] } } }
       const roles = await settingsUC.saveRole(asPfAdmin, null, {
         name: 'Gestão PF',
         description: null,
@@ -567,7 +567,7 @@ describe('fluxo de cadastro (banco em memória)', () => {
         ['dev-pf', 'pf'],
         ['pf-gestao-pf', 'pf'],
       ])
-      const asPjAdmin = { ...(await staff(users.analista, 'pj')), ctx: { ...(await staff(users.analista, 'pj')).ctx, actor: { ...(await staff(users.analista, 'pj')).ctx.actor, permissions: ['users.manage'] } } }
+      const asPjAdmin = { ...(await staff(users.analista, 'pj')), ctx: { ...(await staff(users.analista, 'pj')).ctx, actor: { ...(await staff(users.analista, 'pj')).ctx.actor, permissions: ['users.manage', 'dev.panel'] } } }
       expect((await settingsUC.listRoles(asPjAdmin)).some((r) => r.key === 'pf-gestao-pf')).toBe(false)
 
       ;[gestorPf] = await db.insert(schema.users).values({ email: 'gestor.pf@t.com', fullName: 'Gestor PF', roles: ['pf-gestao-pf'] }).returning()
@@ -595,7 +595,7 @@ describe('fluxo de cadastro (banco em memória)', () => {
     })
 
     it('usuários e tipos de documento são de cada módulo', async () => {
-      const pfAdmin = { ...(await staff(gestorPf, 'pf')), ctx: { ...(await staff(gestorPf, 'pf')).ctx, actor: { ...(await staff(gestorPf, 'pf')).ctx.actor, permissions: ['users.manage', 'settings.manage', 'model.read'] } } }
+      const pfAdmin = { ...(await staff(gestorPf, 'pf')), ctx: { ...(await staff(gestorPf, 'pf')).ctx, actor: { ...(await staff(gestorPf, 'pf')).ctx.actor, permissions: ['users.manage', 'dev.panel', 'settings.manage', 'model.read'] } } }
       // pessoa que já é do PJ entra no PF: ganha o cargo do PF e mantém o do PJ
       await settingsUC.saveUser(pfAdmin, null, { fullName: 'Analista Teste', email: 'analista@t.com', roles: ['pf-gestao-pf'], active: true })
       const [ana] = await db.select().from(schema.users).where(eq(schema.users.email, 'analista@t.com'))
@@ -611,6 +611,10 @@ describe('fluxo de cadastro (banco em memória)', () => {
       expect((await db.select().from(schema.users).where(eq(schema.users.id, ana.id)))[0].roles).toEqual(['analista'])
       // o Dev do módulo só é dado por um Dev
       await expect(settingsUC.saveUser(pfAdmin, null, { fullName: 'X', email: 'x@t.com', roles: ['dev-pf'], active: true })).rejects.toMatchObject({ status: 403 })
+      // Quem só gere usuários (sem Painel dev, ex.: analista) não promove ninguém nem mexe nos cargos
+      const semPainel = { ...pfAdmin, ctx: { ...pfAdmin.ctx, actor: { ...pfAdmin.ctx.actor, permissions: ['users.manage'] } } }
+      await expect(settingsUC.saveUser(semPainel, ana.id, { fullName: 'Analista Teste', email: 'analista@t.com', roles: ['pf-gestao-pf'], active: true })).rejects.toMatchObject({ status: 403 })
+      await expect(settingsUC.saveRole(semPainel, 'pf-gestao-pf', { name: 'Gestão PF', description: null, permissions: ['users.manage', 'dev.panel'] })).rejects.toMatchObject({ status: 403 })
 
       // tipos de documento: cada módulo com a sua lista
       pfType = (await settingsUC.saveDocumentType(pfAdmin, null, { name: 'RG ou CNH', description: null, hasExpiry: false, active: true, sort: 0, category: 'cadastro' }))!
