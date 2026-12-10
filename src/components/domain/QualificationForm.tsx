@@ -36,7 +36,7 @@ export function QualificationForm({
   })
 
   if (!qualification.items.length) {
-    return <EmptyState title="Sem perguntas" description="Cadastre as perguntas do formulário de qualificação no Painel dev." />
+    return <EmptyState title="Sem perguntas" description="Cadastre as perguntas do formulário de qualificação na Gestão." />
   }
 
   const answeredNow = qualification.items.filter((i) => draft[i.questionId]).length

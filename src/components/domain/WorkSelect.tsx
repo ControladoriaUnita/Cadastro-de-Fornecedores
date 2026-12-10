@@ -16,7 +16,7 @@ export function WorkSelect({ value, onChange, id }: { value: string; onChange: (
       value={value}
       onChange={onChange}
       placeholder={q.isLoading ? 'Carregando obras…' : 'Digite o nome, código UAU ou cliente…'}
-      emptyText={q.isError ? 'Não foi possível carregar as obras.' : 'Nenhuma obra encontrada. Peça o cadastro no Painel dev.'}
+      emptyText={q.isError ? 'Não foi possível carregar as obras.' : 'Nenhuma obra encontrada. Peça o cadastro na Gestão.'}
     />
   )
 }

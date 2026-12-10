@@ -152,7 +152,7 @@ export function buildTour(access: Record<Module, Permission[]>, firstName: strin
     steps.push({
       target: 'nav:/dev',
       route: '/dev',
-      title: 'Painel dev: gestão',
+      title: 'Gestão',
       body: 'Usuários e cargos (quem entra com a conta da Unità já começa como Obra: ajuste o cargo aqui ou desative para tirar o acesso), tipos de documento, modelos, critérios de avaliação, regras de risco, obras e o registro de todos os e-mails enviados.',
     })
   }

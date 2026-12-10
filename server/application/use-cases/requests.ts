@@ -376,7 +376,7 @@ export function approvalBlockers(detail: RequestDetailDTO): string[] {
   if (detail.module === 'pf') return blockers
   if (!detail.qualification.complete) {
     const missing = detail.qualification.total - detail.qualification.answered
-    blockers.push(detail.qualification.total ? `Responda o formulário de qualificação (${missing} pergunta(s) sem resposta).` : 'Cadastre as perguntas do formulário de qualificação no Painel dev.')
+    blockers.push(detail.qualification.total ? `Responda o formulário de qualificação (${missing} pergunta(s) sem resposta).` : 'Cadastre as perguntas do formulário de qualificação na Gestão.')
   }
   if (!detail.latestRisk) blockers.push('Rode a análise de risco.')
   else if (detail.latestRisk.blocked) blockers.push('A análise de risco tem item que bloqueia a homologação.')
