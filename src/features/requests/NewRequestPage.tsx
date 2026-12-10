@@ -136,10 +136,10 @@ export default function NewRequestPage({ module = 'pj' }: { module?: Module }) {
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-ink-100 px-3 py-1">
                       <Database className="size-3.5" aria-hidden />
                       UAU:{' '}
-                      {lookup.data.uau.error ? (
+                      {lookup.data.uau.found ? (
+                        <span className="font-medium text-info">já cadastrado{lookup.data.uau.codPes != null && ` (código ${lookup.data.uau.codPes})`}</span>
+                      ) : lookup.data.uau.error ? (
                         <span className="text-warning">não consultado ({lookup.data.uau.error})</span>
-                      ) : lookup.data.uau.found ? (
-                        <span className="font-medium text-info">já existe (código {lookup.data.uau.codPes})</span>
                       ) : (
                         <span className="font-medium text-success">não cadastrado</span>
                       )}
