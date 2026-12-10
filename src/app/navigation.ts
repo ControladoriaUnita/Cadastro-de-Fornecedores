@@ -7,6 +7,7 @@
  * As telas de detalhe (/solicitacoes/:id, /validacao/:id, /fornecedores/:id) servem aos dois:
  * o módulo vem do documento (CNPJ/CPF). Assim os links dos e-mails continuam valendo.
  */
+import { BadgeCheck, ClipboardList, FileStack, LayoutDashboard, ServerCog, Settings, Star, Users, type LucideIcon } from 'lucide-react'
 import type { Module } from '@shared/domain/modules'
 import { PERMISSIONS, type Permission } from '@shared/domain/roles'
 
@@ -48,28 +49,30 @@ export interface NavItem {
   label: string
   anyOf: Permission[]
   end?: boolean
+  /** Ícone (aparece sozinho com a barra lateral recolhida) */
+  icon: LucideIcon
 }
 
 const P = PERMISSIONS
 
 export const NAV_BY_MODULE: Record<Module, NavItem[]> = {
   pj: [
-    { to: PATHS.pjDashboard, label: 'Painel', anyOf: [P.supplierRead] },
-    { to: PATHS.requests, label: 'Solicitações', anyOf: [P.requestReadOwn, P.requestReadAll] },
-    { to: PATHS.evaluate, label: 'Avaliar', anyOf: [P.evaluationCreate] },
-    { to: PATHS.suppliers, label: 'Fornecedores', anyOf: [P.supplierRead] },
-    { to: PATHS.certifications, label: 'Certificação', anyOf: [P.supplierRead] },
-    { to: PATHS.validation, label: 'Validação ERP', anyOf: [P.requestApprove] },
-    { to: PATHS.models, label: 'Modelos', anyOf: [P.modelRead] },
-    { to: PATHS.dev, label: 'Painel dev', anyOf: [P.devPanel, P.usersManage, P.settingsManage] },
+    { to: PATHS.pjDashboard, label: 'Painel', icon: LayoutDashboard, anyOf: [P.supplierRead] },
+    { to: PATHS.requests, label: 'Solicitações', icon: ClipboardList, anyOf: [P.requestReadOwn, P.requestReadAll] },
+    { to: PATHS.evaluate, label: 'Avaliar', icon: Star, anyOf: [P.evaluationCreate] },
+    { to: PATHS.suppliers, label: 'Fornecedores', icon: Users, anyOf: [P.supplierRead] },
+    { to: PATHS.certifications, label: 'Certificação', icon: BadgeCheck, anyOf: [P.supplierRead] },
+    { to: PATHS.validation, label: 'Validação ERP', icon: ServerCog, anyOf: [P.requestApprove] },
+    { to: PATHS.models, label: 'Modelos', icon: FileStack, anyOf: [P.modelRead] },
+    { to: PATHS.dev, label: 'Painel dev', icon: Settings, anyOf: [P.devPanel, P.usersManage, P.settingsManage] },
   ],
   pf: [
-    { to: PATHS.pfDashboard, label: 'Painel', anyOf: [P.supplierRead], end: true },
-    { to: PATHS.pfRequests, label: 'Solicitações', anyOf: [P.requestReadOwn, P.requestReadAll] },
-    { to: PATHS.pfPeople, label: 'Pessoas', anyOf: [P.supplierRead] },
-    { to: PATHS.pfValidation, label: 'Validação ERP', anyOf: [P.requestApprove] },
-    { to: PATHS.pfModels, label: 'Modelos', anyOf: [P.modelRead] },
-    { to: PATHS.pfDev, label: 'Painel dev', anyOf: [P.devPanel, P.usersManage, P.settingsManage] },
+    { to: PATHS.pfDashboard, label: 'Painel', icon: LayoutDashboard, anyOf: [P.supplierRead], end: true },
+    { to: PATHS.pfRequests, label: 'Solicitações', icon: ClipboardList, anyOf: [P.requestReadOwn, P.requestReadAll] },
+    { to: PATHS.pfPeople, label: 'Pessoas', icon: Users, anyOf: [P.supplierRead] },
+    { to: PATHS.pfValidation, label: 'Validação ERP', icon: ServerCog, anyOf: [P.requestApprove] },
+    { to: PATHS.pfModels, label: 'Modelos', icon: FileStack, anyOf: [P.modelRead] },
+    { to: PATHS.pfDev, label: 'Painel dev', icon: Settings, anyOf: [P.devPanel, P.usersManage, P.settingsManage] },
   ],
 }
 
