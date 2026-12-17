@@ -10,6 +10,7 @@
  */
 import { existsSync } from 'node:fs'
 import { neon } from '@neondatabase/serverless'
+import { ne } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/neon-http'
 import { defaultRuleConfigs } from '../shared/domain/risk'
 import * as s from '../server/infrastructure/db/schema'
@@ -48,7 +49,8 @@ if (!docTypes.length) {
 }
 const docId = (name: string) => docTypes.find((d) => d.name === name)?.id
 
-if (!(await db.select({ id: s.supplierModels.id }).from(s.supplierModels)).length) {
+// 'Contratação primária' já vem da migração 0014
+if (!(await db.select({ id: s.supplierModels.id }).from(s.supplierModels).where(ne(s.supplierModels.name, 'Contratação primária'))).length) {
   for (const m of MODELS) {
     const [model] = await db
       .insert(s.supplierModels)

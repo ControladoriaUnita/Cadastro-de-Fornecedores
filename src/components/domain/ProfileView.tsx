@@ -1,7 +1,7 @@
 /**
  * Ficha cadastral preenchida pelo fornecedor (somente leitura).
  */
-import { ACCOUNT_TYPES, MARITAL_STATUSES, PIX_TYPES, SEXES } from '@shared/domain/supplier'
+import { ACCOUNT_TYPES, COMMERCIAL_REFERENCE_FIELDS, MARITAL_STATUSES, PIX_TYPES, SEXES } from '@shared/domain/supplier'
 import { terms } from '@shared/domain/terms'
 import { EmptyState } from '@/components/ui'
 import { useModule } from '@/app/module'
@@ -31,6 +31,7 @@ export function ProfileView({ profile }: { profile: P }) {
   // Pessoa física (CPF): dados pessoais no lugar dos dados de empresa
   const pf = s(profile.document).replace(/\D/g, '').length === 11
   const person = (profile.person ?? {}) as P
+  const refs = ((profile.commercialReferences ?? []) as P[]).filter((r) => Object.values(r).some(Boolean))
   return (
     <div className="space-y-6">
       {pf ? (
@@ -81,6 +82,20 @@ export function ProfileView({ profile }: { profile: P }) {
           <Item label="Pix" value={pix ? `${PIX_TYPES[pix.type as keyof typeof PIX_TYPES] ?? ''}: ${s(pix.key)}` : ''} />
         </dl>
       </section>
+      {refs.length > 0 && (
+        <section>
+          <h3 className="mb-3 font-sans text-sm font-semibold">Referências comerciais</h3>
+          <div className="space-y-4">
+            {refs.map((r, i) => (
+              <dl key={i} className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
+                {Object.entries(COMMERCIAL_REFERENCE_FIELDS).map(([k, label]) => (
+                  <Item key={k} label={label} value={s(r[k])} />
+                ))}
+              </dl>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   )
 }

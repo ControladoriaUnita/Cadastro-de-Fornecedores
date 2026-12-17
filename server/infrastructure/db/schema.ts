@@ -80,6 +80,8 @@ export const supplierModels = pgTable('supplier_models', {
   personKind: text('person_kind').notNull().default('PJ'),
   /** Prefixos de CNAE esperados (vazio = sem restrição) */
   expectedCnaePrefixes: text('expected_cnae_prefixes').array().notNull().default(sql`'{}'::text[]`),
+  /** O fornecedor preenche as referências comerciais na ficha */
+  commercialReferences: boolean('commercial_references').notNull().default(false),
   active: boolean('active').notNull().default(true),
   createdAt: createdAt(),
   updatedAt: updatedAt(),

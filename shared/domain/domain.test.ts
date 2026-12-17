@@ -9,7 +9,7 @@ import { monthKey, monthLabel, SCORE_MAX, scoreBand, supplierScores, weightedAve
 import { availableActions, transition, WorkflowError } from './request/workflow'
 import { defaultRuleConfigs, evaluateRisk, type RiskFacts } from './risk'
 import { DEFAULT_ROLES, permissionsFor, PERMISSIONS, roleKeyFromName } from './roles'
-import { supplierProfileSchema } from './supplier'
+import { commercialReferenceErrors, supplierProfileSchema } from './supplier'
 import { addressNumber, buildAttachBody, buildBankBody, buildSavePersonBody, extractPersonCode, findSupplierFolder, joinFolder, supplierFolderName, UAU_MARITAL_CODES, UAU_SEX_CODES, uauRefusal } from './uau-payload'
 import { firstValidEmail, mapUauPerson, selectUauSuppliers } from './uau-suppliers'
 
@@ -370,5 +370,16 @@ describe('trilha de apresentação', () => {
     expect(apr.steps.map((s) => s.target)).toContain('nav:/validacao')
     expect(apr.steps.map((s) => s.target)).not.toContain('nav:/dev')
     expect(obra.key).not.toBe(apr.key)
+  })
+})
+
+describe('referências comerciais', () => {
+  const ok = { name: 'Ana', company: 'ACME', phone: '(62) 3200-0000', email: 'ana@acme.com' }
+  it('exige as duas primeiras; a terceira só se começou a preencher', () => {
+    expect(commercialReferenceErrors(undefined).size).toBe(8)
+    expect(commercialReferenceErrors([ok, ok]).size).toBe(0)
+    expect(commercialReferenceErrors([ok, ok, {}]).size).toBe(0)
+    expect([...commercialReferenceErrors([ok, ok, { name: 'Bia' }]).keys()]).toEqual(['2.company', '2.phone', '2.email'])
+    expect([...commercialReferenceErrors([{ ...ok, phone: '123', email: 'x' }, ok]).keys()]).toEqual(['0.phone', '0.email'])
   })
 })

@@ -106,6 +106,7 @@ export function toModel(
     description: m.description,
     personKind: m.personKind as ModelDTO['personKind'],
     expectedCnaePrefixes: m.expectedCnaePrefixes,
+    commercialReferences: m.commercialReferences,
     active: m.active,
     requirements: reqs
       .sort((a, b) => a.req.sort - b.req.sort)

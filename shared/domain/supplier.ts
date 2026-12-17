@@ -80,6 +80,26 @@ export const personSchema = z.object({
 })
 export type PersonData = z.infer<typeof personSchema>
 
+/** Referências comerciais (modelos que pedem, ex.: Contratação primária): as duas primeiras obrigatórias, a terceira opcional. */
+export const COMMERCIAL_REFERENCE_FIELDS = { name: 'Nome', company: 'Empresa', phone: 'Telefone', email: 'E-mail' } as const
+export type CommercialReference = Partial<Record<keyof typeof COMMERCIAL_REFERENCE_FIELDS, string>>
+export const COMMERCIAL_REFERENCES = [{ required: true }, { required: true }, { required: false }]
+
+/** O que falta nas referências, por "índice.campo". A opcional só é cobrada se começou a ser preenchida. */
+export function commercialReferenceErrors(value: unknown): Map<string, string> {
+  const refs = (Array.isArray(value) ? value : []) as (CommercialReference | null)[]
+  const errors = new Map<string, string>()
+  COMMERCIAL_REFERENCES.forEach(({ required }, i) => {
+    const get = (k: keyof CommercialReference) => String(refs[i]?.[k] ?? '').trim()
+    const keys = Object.keys(COMMERCIAL_REFERENCE_FIELDS) as (keyof CommercialReference)[]
+    if (!required && !keys.some(get)) return
+    for (const k of keys) if (!get(k)) errors.set(`${i}.${k}`, 'Campo obrigatório')
+    if (get('phone') && ![10, 11].includes(onlyDigits(get('phone')).length)) errors.set(`${i}.phone`, 'Telefone com DDD')
+    if (get('email') && !z.string().email().safeParse(get('email')).success) errors.set(`${i}.email`, 'E-mail inválido')
+  })
+  return errors
+}
+
 export const supplierProfileSchema = z
   .object({
     document: z.string().transform(onlyDigits),
@@ -99,6 +119,11 @@ export const supplierProfileSchema = z
     pix: pixSchema.nullable(),
     /** Só pessoa física (CPF): nascimento, sexo, estado civil e RG */
     person: personSchema.nullable().optional(),
+    /** Obrigatoriedade em commercialReferenceErrors: só vale para os modelos que pedem */
+    commercialReferences: z
+      .array(z.object({ name: text(100), company: text(100), phone: text(20), email: text(120) }).partial())
+      .max(COMMERCIAL_REFERENCES.length)
+      .optional(),
   })
   .superRefine((v, ctx) => {
     const ok = v.document.length === 14 ? isValidCnpj(v.document) : v.document.length === 11 ? isValidCpf(v.document) : false
