@@ -11,7 +11,7 @@ import { documentChecklist } from '@shared/domain/documents'
 import { moduleOfKind, type Module } from '@shared/domain/modules'
 import { statusLabel, terms } from '@shared/domain/terms'
 import { useShowModule } from '@/app/module'
-import { ACCOUNT_TYPES, MARITAL_STATUSES, PIX_TYPES, SEXES, supplierProfileSchema, UFS } from '@shared/domain/supplier'
+import { ACCOUNT_TYPES, COMMERCIAL_REFERENCE_FIELDS, COMMERCIAL_REFERENCES, commercialReferenceErrors, MARITAL_STATUSES, PIX_TYPES, SEXES, supplierProfileSchema, UFS, type CommercialReference } from '@shared/domain/supplier'
 import logo from '@/assets/brand/logo-unita.png'
 import logoWhite from '@/assets/brand/logo-unita-white.png'
 import { DocumentList, type UploadValues } from '@/components/domain/DocumentList'
@@ -98,12 +98,16 @@ function ProfileForm({ data, onSaved }: { data: PortalDataDTO; onSaved: (d: Port
   const setPerson = (k: string, v: string) => setP((x) => ({ ...x, person: { ...((x.person as object) ?? {}), [k]: v } }))
   const setBank = (k: string, v: unknown) => setP((x) => ({ ...x, bank: { ...(x.bank ?? { accountType: 0 }), [k]: v } }))
 
+  const refs = (p.commercialReferences ?? []) as CommercialReference[]
+  const setRef = (i: number, k: string, v: string) => set('commercialReferences', COMMERCIAL_REFERENCES.map((_, j) => (j === i ? { ...refs[j], [k]: v } : (refs[j] ?? {}))))
+
   const parsed = useMemo(() => supplierProfileSchema.safeParse({ ...p, document: data.document }), [p, data.document])
   const errors = useMemo(() => {
     const m = new Map<string, string>()
     if (!parsed.success) for (const i of parsed.error.issues) m.set(i.path.join('.'), i.message)
+    if (data.commercialReferences) for (const [k, v] of commercialReferenceErrors(p.commercialReferences)) m.set(`commercialReferences.${k}`, v)
     return m
-  }, [parsed])
+  }, [parsed, data.commercialReferences, p.commercialReferences])
   const err = (k: string) => (touched ? (errors.get(k) ?? null) : null)
 
   // CEP → endereço (BrasilAPI pelo nosso servidor)
@@ -316,9 +320,36 @@ function ProfileForm({ data, onSaved }: { data: PortalDataDTO; onSaved: (d: Port
             </div>
           )}
         </fieldset>
+
+        {data.commercialReferences && (
+          <fieldset disabled={disabled}>
+            <legend className="mb-3 text-sm font-semibold">Referências comerciais</legend>
+            <div className="space-y-4">
+              {COMMERCIAL_REFERENCES.map(({ required }, i) => (
+                <div key={i} role="group" aria-label={`Referência ${i + 1}`}>
+                  <p className="mb-2 text-sm text-text-muted">
+                    Referência {i + 1} ({required ? 'obrigatória' : 'opcional'})
+                  </p>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {Object.entries(COMMERCIAL_REFERENCE_FIELDS).map(([k, label]) => (
+                      <Field key={k} label={label} required={required} error={err(`commercialReferences.${i}.${k}`)}>
+                        <Input
+                          type={k === 'email' ? 'email' : k === 'phone' ? 'tel' : 'text'}
+                          maxLength={k === 'phone' ? 20 : 100}
+                          value={refs[i]?.[k as keyof CommercialReference] ?? ''}
+                          onChange={(e) => setRef(i, k, e.target.value)}
+                        />
+                      </Field>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </fieldset>
+        )}
         {save.isError && <Alert tone="error">{errorMessage(save.error)}</Alert>}
         {save.isSuccess && !save.isPending && <p className="text-sm text-success">Rascunho salvo.</p>}
-        <SubmitBar data={data} profile={p} valid={parsed.success} onTouched={() => setTouched(true)} onSaved={onSaved} />
+        <SubmitBar data={data} profile={p} valid={!errors.size} onTouched={() => setTouched(true)} onSaved={onSaved} />
       </CardBody>
     </Card>
   )
@@ -344,7 +375,7 @@ function SubmitBar({ data, profile, valid, onTouched, onSaved }: { data: PortalD
           : catIssues
             ? `Há ${catIssues} pendência(s) nas categorias de atuação (seção 2).`
             : missing
-              ? `Falta(m) ${missing} documento(s) obrigatório(s) na seção ${data.personKind === 'PJ' ? 3 : 2}.`
+              ? `Falta(m) ${missing} documento(s) obrigatório(s) na seção ${data.personKind === 'PJ' && data.requirements.some((r) => !r.group) ? 3 : 2}.`
               : 'Tudo pronto para enviar.'}
       </p>
       <Button
@@ -462,27 +493,30 @@ export default function PortalPage() {
           </Card>
         )}
 
-        <Card>
-          <CardHeader title={d.personKind === 'PJ' ? '3. Documentos' : '2. Documentos'} description="Envie PDF ou imagem legível. Cada envio substitui o anterior do mesmo tipo (exceto onde aceita vários arquivos)." />
-          <CardBody>
-            <DocumentList
-              requirements={d.personKind === 'PJ' ? d.requirements.filter((r) => !r.group) : d.requirements}
-              documents={d.documents}
-              fileUrl={(doc) => `/api/portal/me/documents/${doc.id}/file`}
-              onUpload={
-                d.canEdit
-                  ? async (v: UploadValues) => setData(await upload<PortalDataDTO>('/portal/me/documents', { file: v.file, documentTypeId: v.documentTypeId, issuedAt: v.issuedAt, expiresAt: v.expiresAt }))
-                  : undefined
-              }
-              onNotApplicable={
-                d.canEdit
-                  ? async (documentTypeId, justification) =>
-                      setData(await api<PortalDataDTO>('/portal/me/documents/not-applicable', { method: 'POST', body: { documentTypeId, justification } }))
-                  : undefined
-              }
-            />
-          </CardBody>
-        </Card>
+        {/* Modelo só com referências não tem documentos próprios: os das categorias ficam na seção 2 */}
+        {d.requirements.some((r) => !r.group) && (
+          <Card>
+            <CardHeader title={d.personKind === 'PJ' ? '3. Documentos' : '2. Documentos'} description="Envie PDF ou imagem legível. Cada envio substitui o anterior do mesmo tipo (exceto onde aceita vários arquivos)." />
+            <CardBody>
+              <DocumentList
+                requirements={d.personKind === 'PJ' ? d.requirements.filter((r) => !r.group) : d.requirements}
+                documents={d.documents}
+                fileUrl={(doc) => `/api/portal/me/documents/${doc.id}/file`}
+                onUpload={
+                  d.canEdit
+                    ? async (v: UploadValues) => setData(await upload<PortalDataDTO>('/portal/me/documents', { file: v.file, documentTypeId: v.documentTypeId, issuedAt: v.issuedAt, expiresAt: v.expiresAt }))
+                    : undefined
+                }
+                onNotApplicable={
+                  d.canEdit
+                    ? async (documentTypeId, justification) =>
+                        setData(await api<PortalDataDTO>('/portal/me/documents/not-applicable', { method: 'POST', body: { documentTypeId, justification } }))
+                    : undefined
+                }
+              />
+            </CardBody>
+          </Card>
+        )}
 
         <p className="flex items-center justify-center gap-2 text-center text-xs text-text-muted">
           <CheckCircle2 className="size-4 text-success" /> Seus dados são usados só para o {t.registration} da Unità Engenharia (LGPD).

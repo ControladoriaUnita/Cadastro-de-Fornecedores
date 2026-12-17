@@ -315,6 +315,28 @@ describe('fluxo de cadastro (banco em memória)', () => {
     expect(mails.some((m) => m.to.includes('obra@t.com'))).toBe(false)
   })
 
+  it('Contratação primária só é enviada com as referências comerciais', async () => {
+    const asAnalyst = await staff(users.analista)
+    const doc = '33000167000101'
+    const [primary] = await db.select().from(schema.supplierModels).where(eq(schema.supplierModels.name, 'Contratação primária'))
+    const r = await requests.createRequest(asAnalyst, { document: doc, modelId: primary.id, contactEmail: 'ref@t.com', urgency: 'normal', sendInvite: true } as any)
+    const [invite] = await db.select().from(schema.invites).where(eq(schema.invites.requestId, r.id))
+    const profile = {
+      document: doc, legalName: 'PRIMEIRA LTDA', tradeName: null, email: 'ref@t.com', phoneDdd: '62', phoneNumber: '32000003',
+      website: null, contactName: null, stateRegistration: null, municipalRegistration: null, mainCnae: null, simplesNacional: null,
+      address: { cep: '74003010', street: 'Rua 1', number: '10', complement: null, district: 'Centro', city: 'Goiânia', uf: 'GO' },
+      bank: null, pix: null,
+    }
+    await portal.saveProfile(supplierPortal(), invite.id, profile)
+    await chooseProjetos(invite.id)
+    await expect(portal.portalSubmit(supplierPortal(), invite.id)).rejects.toMatchObject({ code: 'REFERENCES_INCOMPLETE' })
+    const ref = { name: 'Ana', company: 'ACME', phone: '6232000000', email: 'ana@acme.com' }
+    await portal.saveProfile(supplierPortal(), invite.id, { ...profile, commercialReferences: [ref, ref, {}] })
+    await portal.portalSubmit(supplierPortal(), invite.id)
+    const d = await requests.getRequest(asAnalyst, r.id)
+    expect(d.supplier.profile.commercialReferences).toEqual([ref, ref, {}])
+  })
+
   it('anexo recusado na aprovação é reenviado pelo botão', async () => {
     const asObra = await staff(users.obra)
     const asAnalyst = await staff(users.analista)

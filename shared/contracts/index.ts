@@ -111,6 +111,8 @@ export interface ModelDTO {
   description: string | null
   personKind: 'PJ' | 'PF' | 'ambos'
   expectedCnaePrefixes: string[]
+  /** Pede as referências comerciais na ficha */
+  commercialReferences: boolean
   active: boolean
   requirements: RequirementDTO[]
 }
@@ -120,6 +122,7 @@ export const modelSchema = z.object({
   description: z.string().trim().max(300).nullable().optional(),
   personKind: z.enum(['PJ', 'PF', 'ambos']),
   expectedCnaePrefixes: z.array(z.string().trim().regex(/^\d{2,7}$/, 'Prefixo de CNAE só com números')).max(30),
+  commercialReferences: z.boolean().default(false),
   active: z.boolean().default(true),
   requirements: z
     .array(
@@ -632,6 +635,8 @@ export interface PortalDataDTO {
   personKind: 'PJ' | 'PF'
   document: string
   modelName: string
+  /** O modelo pede as referências comerciais */
+  commercialReferences: boolean
   pendingNote: string | null
   profile: Record<string, unknown>
   requirements: RequirementDTO[]

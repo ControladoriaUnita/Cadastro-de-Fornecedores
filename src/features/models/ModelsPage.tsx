@@ -26,6 +26,7 @@ function ModelEditor({ model, types, onClose, module = 'pj' }: { model: ModelDTO
   // Modelo novo nasce no módulo da tela (PJ = CNPJ, PF = CPF)
   const [personKind, setPersonKind] = useState<ModelDTO['personKind']>(model?.personKind ?? MODULE_INFO[module].personKind)
   const [cnae, setCnae] = useState(model?.expectedCnaePrefixes.join(', ') ?? '')
+  const [commercialReferences, setCommercialReferences] = useState(model?.commercialReferences ?? false)
   const [active, setActive] = useState(model?.active ?? true)
   const [reqs, setReqs] = useState<Req[]>(model?.requirements.map((r) => ({
       documentTypeId: r.documentTypeId,
@@ -49,6 +50,7 @@ function ModelEditor({ model, types, onClose, module = 'pj' }: { model: ModelDTO
           name,
           description: description || null,
           personKind,
+          commercialReferences,
           active,
           expectedCnaePrefixes: cnae
             .split(/[\s,;]+/)
@@ -203,6 +205,10 @@ function ModelEditor({ model, types, onClose, module = 'pj' }: { model: ModelDTO
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} className="accent-primary" /> Modelo ativo (aparece na nova solicitação)
         </label>
 
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={commercialReferences} onChange={(e) => setCommercialReferences(e.target.checked)} className="accent-primary" /> Pede referências comerciais (2 obrigatórias e 1 opcional: nome, empresa, telefone e e-mail)
+        </label>
+
         {section('cadastro')}
         {section('certificacao')}
         {save.isError && <Alert tone="error">{errorMessage(save.error)}</Alert>}
@@ -270,6 +276,7 @@ export default function ModelsPage({ module = 'pj' }: { module?: Module }) {
               />
               <CardBody>
                 <ul className="space-y-1 text-sm">
+                  {m.commercialReferences && <li>Referências comerciais (campos de texto)</li>}
                   {m.requirements.map((r) => (
                     <li key={r.documentTypeId} className={r.alternativeOfTypeId ? 'flex items-center justify-between gap-2 pl-4 text-text-muted' : 'flex items-center justify-between gap-2'}>
                       <span>

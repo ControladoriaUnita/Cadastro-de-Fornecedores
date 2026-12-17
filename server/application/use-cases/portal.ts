@@ -12,7 +12,7 @@ import { documentChecklist } from '../../../shared/domain/documents'
 import { categoryIssues, itemKey as toItemKey, normalizeCategories, repeatersOf, type CategoryData } from '../../../shared/domain/categories'
 import { SUPPLIER_CAN_EDIT, type RequestStatus } from '../../../shared/domain/request/status'
 import { transition } from '../../../shared/domain/request/workflow'
-import { supplierProfileSchema } from '../../../shared/domain/supplier'
+import { commercialReferenceErrors, supplierProfileSchema } from '../../../shared/domain/supplier'
 import { schema } from '../../infrastructure/db/client'
 import { codeEmail } from '../../infrastructure/email/templates'
 import { randomCode, safeEqualHex, sha256, signSession } from '../../infrastructure/security'
@@ -145,6 +145,7 @@ export async function portalData(deps: PortalDeps, inviteId: string): Promise<Po
     personKind: s.personKind as 'PJ' | 'PF',
     document: s.document,
     modelName: model.name,
+    commercialReferences: model.commercialReferences,
     pendingNote,
     profile: hasProfile ? s.profile : prefillFromCompany((s.receita as CompanyDTO | null) ?? null, r.contactEmail),
     requirements: model.requirements,
@@ -264,6 +265,9 @@ export async function portalSubmit(deps: PortalDeps, inviteId: string) {
     throw new AppError('PROFILE_INVALID', 'Confira os dados cadastrais: há campos obrigatórios em branco ou inválidos.', 422, parsed.error.flatten())
   }
   const model = await loadModel(deps.db, r.modelId!, supplierCategories(s)) // convite só sai com modelo definido
+  if (model.commercialReferences && commercialReferenceErrors(parsed.data.commercialReferences).size) {
+    throw new AppError('REFERENCES_INCOMPLETE', 'Preencha nome, empresa, telefone e e-mail das referências comerciais (as duas primeiras são obrigatórias).', 422)
+  }
   const docs = await loadDocuments(deps.db, s.id)
   if (s.personKind === 'PJ') {
     const issues = categoryIssues(s.categories, s.categoryData as CategoryData, docs)

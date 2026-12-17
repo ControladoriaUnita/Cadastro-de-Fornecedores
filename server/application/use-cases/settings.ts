@@ -102,6 +102,7 @@ export async function saveModel(deps: UseCaseDeps, id: string | null, input: z.i
     description: input.description ?? null,
     personKind: input.personKind,
     expectedCnaePrefixes: input.expectedCnaePrefixes,
+    commercialReferences: input.commercialReferences,
     active: input.active,
     updatedAt: deps.ctx.now(),
   }

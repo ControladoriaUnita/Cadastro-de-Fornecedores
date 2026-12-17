@@ -21,7 +21,7 @@ import { statusLabel, terms } from '../../../shared/domain/terms'
 import { availableActions, transition, type RequestAction } from '../../../shared/domain/request/workflow'
 import type { RiskLevel } from '../../../shared/domain/risk'
 import { PERMISSIONS } from '../../../shared/domain/roles'
-import { supplierProfileSchema } from '../../../shared/domain/supplier'
+import { commercialReferenceErrors, supplierProfileSchema } from '../../../shared/domain/supplier'
 import { schema } from '../../infrastructure/db/client'
 import { inviteEmail } from '../../infrastructure/email/templates'
 import { randomToken, sha256 } from '../../infrastructure/security'
@@ -372,6 +372,7 @@ export function approvalBlockers(detail: RequestDetailDTO): string[] {
   if (detail.categoryIssues.length) blockers.push(`Categorias de atuação: ${detail.categoryIssues.join(' ')}`)
   const profile = supplierProfileSchema.safeParse(detail.supplier.profile)
   if (!profile.success) blockers.push(`Ficha cadastral ${t.ofPerson} incompleta ou inválida.`)
+  if (model.commercialReferences && commercialReferenceErrors(detail.supplier.profile.commercialReferences).size) blockers.push('Referências comerciais incompletas.')
   // Pessoas Físicas/PF: sem homologação (formulário de qualificação) e sem análise de risco
   if (detail.module === 'pf') return blockers
   if (!detail.qualification.complete) {
