@@ -43,7 +43,8 @@ const portalActor = (kind: string) => (kind === 'PF' ? 'Pessoa física' : 'Forne
 async function inviteByToken(deps: PortalDeps, token: string) {
   if (!/^[\w-]{20,100}$/.test(token)) throw invalidLink()
   const [i] = await deps.db.select().from(invites).where(eq(invites.tokenHash, sha256(token)))
-  if (!i || i.revokedAt || i.expiresAt < deps.now()) throw invalidLink()
+  if (i?.revokedAt) throw new AppError('INVALID_LINK', 'Este link foi cancelado ou substituído. Abra o link do e-mail mais recente da Unità ou peça um novo a quem solicitou seu cadastro.', 404)
+  if (!i || i.expiresAt < deps.now()) throw invalidLink()
   return i
 }
 

@@ -6,6 +6,7 @@ import type { DocumentDTO, ItemTypeDTO, ModelDTO, RequirementDTO } from '../../s
 import { categoryDocs, REPEATER_DOC_TYPES } from '../../shared/domain/categories'
 import { ACCEPTED_MIME, MAX_FILE_BYTES } from '../../shared/domain/documents'
 import type { RequestStatus } from '../../shared/domain/request/status'
+import { COMMERCIAL_REFERENCES_DOC } from '../../shared/domain/supplier'
 import type { Db } from '../infrastructure/db/client'
 import { schema } from '../infrastructure/db/client'
 import { sha256 } from '../infrastructure/security'
@@ -34,6 +35,29 @@ export async function loadModel(db: Db, modelId: string, categories: string[] = 
     .innerJoin(documentTypes, eq(documentTypes.id, modelRequirements.documentTypeId))
     .where(eq(modelRequirements.modelId, modelId))
   const model = toModel(m, reqs)
+  if (m.commercialReferences) {
+    // Imagem gerada no portal com as respostas: entra como documento obrigatório (conferência e envio ao UAU)
+    const [t] = await db
+      .select()
+      .from(documentTypes)
+      .where(and(eq(documentTypes.module, m.personKind === 'PF' ? 'pf' : 'pj'), eq(documentTypes.name, COMMERCIAL_REFERENCES_DOC), eq(documentTypes.active, true)))
+    if (t && !model.requirements.some((q) => q.documentTypeId === t.id)) {
+      model.requirements.push({
+        documentTypeId: t.id,
+        name: t.name,
+        description: t.description,
+        hasExpiry: false,
+        defaultValidityDays: null,
+        required: true,
+        instructions: null,
+        category: t.category,
+        allowNa: false,
+        alternativeOfTypeId: null,
+        multiple: false,
+        group: null,
+      })
+    }
+  }
   if (categories.length) model.requirements.push(...(await categoryRequirements(db, categories)).filter((r) => !model.requirements.some((q) => q.documentTypeId === r.documentTypeId)))
   return model
 }
