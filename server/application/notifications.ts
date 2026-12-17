@@ -3,7 +3,7 @@
  * o erro fica registrado em email_outbox (Painel dev).
  */
 import { and, arrayOverlaps, eq } from 'drizzle-orm'
-import { GLOBAL_DEV_ROLE_KEY, isDevRoleKey, moduleDevRoleKey, type Module } from '../../shared/domain/modules'
+import { isDevRoleKey, type Module } from '../../shared/domain/modules'
 import { PERMISSIONS, type Permission } from '../../shared/domain/roles'
 import { schema } from '../infrastructure/db/client'
 import type { Db } from '../infrastructure/db/client'
@@ -28,12 +28,12 @@ export async function notifyPermission(
   const roleRows = await db.select({ key: schema.roles.key, permissions: schema.roles.permissions, module: schema.roles.module }).from(schema.roles)
   // Só cargos do próprio módulo; os cargos Dev (geral e de módulo) não recebem aviso operacional
   const keys = roleRows.filter((r) => !isDevRoleKey(r.key) && r.module === module && r.permissions.includes(permission)).map((r) => r.key)
-  const emailsOf = async (k: string[]) =>
-    k.length ? (await db.select({ email: schema.users.email }).from(schema.users).where(and(eq(schema.users.active, true), arrayOverlaps(schema.users.roles, k)))).map((r) => r.email) : []
-  let to = await emailsOf(keys)
-  // Nenhum usuário ativo com cargo do fluxo: o aviso vai para os Dev (do módulo e geral), para a etapa não parar sem ninguém saber
-  if (!to.length) to = await emailsOf([moduleDevRoleKey(module), GLOBAL_DEV_ROLE_KEY])
-  await notifyAddresses(mailer, to, { ...msg, module })
+  if (!keys.length) return
+  const rows = await db
+    .select({ email: schema.users.email })
+    .from(schema.users)
+    .where(and(eq(schema.users.active, true), arrayOverlaps(schema.users.roles, keys)))
+  await notifyAddresses(mailer, rows.map((r) => r.email), { ...msg, module })
 }
 
 /** Aviso por e-mail; `module` define o vocabulário (PF não fala de fornecedor). */

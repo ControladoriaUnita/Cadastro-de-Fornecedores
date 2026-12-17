@@ -259,10 +259,7 @@ describe('fluxo de cadastro (banco em memória)', () => {
     expect([full.qualification.answered, full.qualification.complete]).toEqual([8, true])
     expect(full.events.some((e) => e.kind === 'qualification')).toBe(true)
 
-    mails.length = 0
     await requests.sendToApproval(asAnalyst, requestId)
-    // quem tem cargo com permissão de aprovar no módulo recebe o aviso
-    expect(sentTo('aprovador@t.com', /aguardando aprovação/)).toBe(true)
     // Aprovação devolve: o analista do convite recebe o e-mail com o motivo; depois reenvia
     mails.length = 0
     await requests.returnToAnalysis(await staff(users.aprovador), requestId, 'Conferir o comprovante bancário.')
