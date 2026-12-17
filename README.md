@@ -58,18 +58,7 @@ Cargos iniciais (editáveis):
 | **Aprovação** | Tudo do analista + tela de validação e gravação no UAU |
 | **Dev** (sistema) | Sempre tem todas as permissões; não pode ser apagado |
 
-Proteções: só quem é Dev dá ou tira o cargo Dev; ninguém tira o próprio Dev nem se desativa; sempre sobra ao menos um Dev ativo; cargo com usuários não pode ser apagado. Os avisos por e-mail vão para o e-mail de cada usuário ativo cujo cargo (do próprio módulo) tem a permissão da etapa:
-
-| Etapa | Quem recebe o e-mail |
-|---|---|
-| Nova solicitação | cargos com **Analisar cadastros** |
-| Fornecedor enviou / respondeu pendências | analista da solicitação (sem analista: cargos com **Analisar cadastros**) |
-| Aguardando aprovação | cargos com **Aprovar e gravar no UAU** |
-| Devolvida, recusada, aprovada, cancelada | solicitante e analista da solicitação |
-
-O Dev não recebe aviso operacional, **exceto** quando nenhum usuário ativo tem cargo com aquela permissão no módulo: aí o aviso vai para os Dev (do módulo e geral), para nenhuma etapa parar sem ninguém saber. Para o e-mail sair de verdade, configure `EMAIL_PROVIDER=graph` e as variáveis `GRAPH_*`/`EMAIL_SENDER`; cada envio fica registrado em **Gestão → E-mails**.
-
-> Versão 1: os módulos de **Estrutura de contrato** e **Medição** ainda não fazem parte do app e entram em versão posterior. As transições do fluxo ficam em [`shared/domain/request/workflow.ts`](shared/domain/request/workflow.ts).
+Proteções: só quem é Dev dá ou tira o cargo Dev; ninguém tira o próprio Dev nem se desativa; sempre sobra ao menos um Dev ativo; cargo com usuários não pode ser apagado. Os avisos por e-mail vão para quem tem a permissão de analisar ou de aprovar (por cargo, não para o Dev). As transições do fluxo ficam em [`shared/domain/request/workflow.ts`](shared/domain/request/workflow.ts).
 
 ## Fluxo (kanban)
 
