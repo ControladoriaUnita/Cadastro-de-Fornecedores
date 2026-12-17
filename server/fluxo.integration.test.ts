@@ -315,6 +315,23 @@ describe('fluxo de cadastro (banco em memória)', () => {
     expect(mails.some((m) => m.to.includes('obra@t.com'))).toBe(false)
   })
 
+  it('reenviar o link mantém o anterior do mesmo e-mail; trocar o e-mail ou cancelar derruba', async () => {
+    const asAnalyst = await staff(users.analista)
+    const r = await requests.createRequest(asAnalyst, { document: '60746948000112', modelId: model.id, contactEmail: 'l@t.com', urgency: 'normal', sendInvite: true } as any)
+    const link = () => /\/portal\/([\w-]+)/.exec(mails.at(-1)!.html)![1]!
+    const first = link()
+    await requests.inviteSupplier(asAnalyst, r.id, {})
+    const second = link()
+    expect(second).not.toBe(first)
+    for (const t of [first, second]) expect((await portal.portalState(supplierPortal(), t, null)).stage).toBe('needs_code')
+    await requests.inviteSupplier(asAnalyst, r.id, { email: 'outro@t.com' })
+    const third = link()
+    await expect(portal.portalState(supplierPortal(), first, null)).rejects.toMatchObject({ code: 'INVALID_LINK' })
+    expect((await portal.portalState(supplierPortal(), third, null)).stage).toBe('needs_code')
+    await requests.cancelRequest(asAnalyst, r.id, null)
+    await expect(portal.portalState(supplierPortal(), third, null)).rejects.toMatchObject({ code: 'INVALID_LINK' })
+  })
+
   it('Contratação primária só é enviada com as referências comerciais', async () => {
     const asAnalyst = await staff(users.analista)
     const doc = '33000167000101'
@@ -332,8 +349,20 @@ describe('fluxo de cadastro (banco em memória)', () => {
     await expect(portal.portalSubmit(supplierPortal(), invite.id)).rejects.toMatchObject({ code: 'REFERENCES_INCOMPLETE' })
     const ref = { name: 'Ana', company: 'ACME', phone: '6232000000', email: 'ana@acme.com' }
     await portal.saveProfile(supplierPortal(), invite.id, { ...profile, commercialReferences: [ref, ref, {}] })
+    await expect(portal.portalSubmit(supplierPortal(), invite.id)).rejects.toMatchObject({ code: 'DOCS_MISSING' })
+    const image = (await portal.portalData(supplierPortal(), invite.id)).requirements.find((q: any) => q.name === 'Referências comerciais')!
+    const png = new File([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'Referencias comerciais.png', { type: 'image/png' })
+    await portal.portalUpload(supplierPortal(), invite.id, { file: png, documentTypeId: image.documentTypeId, issuedAt: null, expiresAt: null })
     await portal.portalSubmit(supplierPortal(), invite.id)
     const d = await requests.getRequest(asAnalyst, r.id)
+    for (const doc of d.documents) await requests.reviewDocument(asAnalyst, r.id, doc.id, { status: 'aprovado', note: null, issuedAt: null, expiresAt: null })
+    await suppliersUC.runRiskCheck(asAnalyst, d.supplier.id, r.id)
+    await answerAll(asAnalyst, r.id)
+    await requests.sendToApproval(asAnalyst, r.id)
+    uauCalls.length = 0
+    await approval.approveRequest(await staff(users.aprovador), r.id)
+    const attach = uauCalls.find((c) => c.route.endsWith('AnexarArquivosBase64Request'))?.body
+    expect(attach.lista_arquivos.find((f: any) => f.NomeArquivo === 'Referencias comerciais')).toMatchObject({ ConteudoArquivo: Buffer.from(await png.arrayBuffer()).toString('base64') })
     expect(d.supplier.profile.commercialReferences).toEqual([ref, ref, {}])
   })
 
@@ -640,7 +669,7 @@ describe('fluxo de cadastro (banco em memória)', () => {
 
       // tipos de documento: cada módulo com a sua lista
       pfType = (await settingsUC.saveDocumentType(pfAdmin, null, { name: 'RG ou CNH', description: null, hasExpiry: false, active: true, sort: 0, category: 'cadastro' }))!
-      expect((await settingsUC.listDocumentTypes(pfAdmin)).map((t) => t.name)).toEqual(['RG ou CNH'])
+      expect((await settingsUC.listDocumentTypes(pfAdmin)).map((t) => t.name)).toEqual(['RG ou CNH', 'Referências comerciais'])
       expect((await settingsUC.listDocumentTypes(await staff(users.analista, 'pj'))).some((t) => t.name === 'RG ou CNH')).toBe(false)
       // modelo do PF só aceita tipo do PF e pessoa física
       await expect(settingsUC.saveModel(pfAdmin, null, { name: 'Errado', description: null, personKind: 'PF', expectedCnaePrefixes: [], active: true, requirements: [{ documentTypeId: tCnpj.id, required: true, instructions: '' }] } as any)).rejects.toMatchObject({ code: 'WRONG_MODULE' })

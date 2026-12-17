@@ -82,6 +82,8 @@ export type PersonData = z.infer<typeof personSchema>
 
 /** Referências comerciais (modelos que pedem, ex.: Contratação primária): as duas primeiras obrigatórias, a terceira opcional. */
 export const COMMERCIAL_REFERENCE_FIELDS = { name: 'Nome', company: 'Empresa', phone: 'Telefone', email: 'E-mail' } as const
+/** Tipo de documento (document_types.name) da imagem gerada com as respostas */
+export const COMMERCIAL_REFERENCES_DOC = 'Referências comerciais'
 export type CommercialReference = Partial<Record<keyof typeof COMMERCIAL_REFERENCE_FIELDS, string>>
 export const COMMERCIAL_REFERENCES = [{ required: true }, { required: true }, { required: false }]
 

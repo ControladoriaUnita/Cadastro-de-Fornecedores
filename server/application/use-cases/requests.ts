@@ -2,7 +2,7 @@
  * Solicitações de cadastro: abertura, convite ao fornecedor, análise, aprovação e kanban.
  * As transições de situação passam sempre por shared/domain/request/workflow.ts.
  */
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, ne } from 'drizzle-orm'
 import type { z } from 'zod'
 import type {
   CreateRequestInput,
@@ -271,7 +271,8 @@ export async function createRequest(deps: UseCaseDeps, input: CreateRequestInput
 
 async function issueInvite(deps: UseCaseDeps, r: RequestRow, email: string, pending: string | null, message: string | null) {
   const now = deps.ctx.now()
-  await deps.db.update(invites).set({ revokedAt: now }).where(and(eq(invites.requestId, r.id), isNull(invites.revokedAt)))
+  // Reenvio para o mesmo e-mail mantém os links anteriores; se o e-mail mudou, os antigos deixam de valer
+  await deps.db.update(invites).set({ revokedAt: now }).where(and(eq(invites.requestId, r.id), isNull(invites.revokedAt), ne(invites.email, email)))
   const token = randomToken()
   const expiresAt = new Date(now.getTime() + INVITE_DAYS * 86_400_000)
   await deps.db.insert(invites).values({ requestId: r.id, email, tokenHash: sha256(token), expiresAt })

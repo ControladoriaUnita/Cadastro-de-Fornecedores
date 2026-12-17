@@ -80,7 +80,7 @@ function ActionDialog({ action, detail, onClose, onDone }: { action: RequestActi
       <div className="space-y-4">
         {action === 'invite' && (
           <>
-            <p>{t.ThePerson} recebe um link pessoal (válido por 15 dias) para preencher os dados e enviar os documentos. Um link anterior deixa de valer.</p>
+            <p>{t.ThePerson} recebe um link pessoal (válido por 15 dias) para preencher os dados e enviar os documentos. Links já enviados para o mesmo e-mail continuam valendo; se o e-mail mudar, os anteriores deixam de valer.</p>
             <Field label={`Modelo de ${t.person}`} required hint={`Define quais documentos ${t.thePerson} vai enviar.`}>
               <Select value={modelId} onChange={(e) => setModelId(e.target.value)}>
                 <option value="">Escolha…</option>

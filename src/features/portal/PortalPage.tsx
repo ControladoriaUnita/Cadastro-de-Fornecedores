@@ -11,7 +11,7 @@ import { documentChecklist } from '@shared/domain/documents'
 import { moduleOfKind, type Module } from '@shared/domain/modules'
 import { statusLabel, terms } from '@shared/domain/terms'
 import { useShowModule } from '@/app/module'
-import { ACCOUNT_TYPES, COMMERCIAL_REFERENCE_FIELDS, COMMERCIAL_REFERENCES, commercialReferenceErrors, MARITAL_STATUSES, PIX_TYPES, SEXES, supplierProfileSchema, UFS, type CommercialReference } from '@shared/domain/supplier'
+import { ACCOUNT_TYPES, COMMERCIAL_REFERENCE_FIELDS, COMMERCIAL_REFERENCES, COMMERCIAL_REFERENCES_DOC, commercialReferenceErrors, MARITAL_STATUSES, PIX_TYPES, SEXES, supplierProfileSchema, UFS, type CommercialReference } from '@shared/domain/supplier'
 import logo from '@/assets/brand/logo-unita.png'
 import logoWhite from '@/assets/brand/logo-unita-white.png'
 import { DocumentList, type UploadValues } from '@/components/domain/DocumentList'
@@ -19,6 +19,7 @@ import { CategoriesSection } from '@/components/domain/CategoriesSection'
 import { Alert, Button, Card, CardBody, CardHeader, Field, Input, Select, Skeleton, Spinner } from '@/components/ui'
 import { api, ApiError, errorMessage, upload } from '@/lib/api'
 import { formatDateTime, formatDocument } from '@/utils/format'
+import { referencesPng } from './referencesPng'
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
@@ -323,7 +324,8 @@ function ProfileForm({ data, onSaved }: { data: PortalDataDTO; onSaved: (d: Port
 
         {data.commercialReferences && (
           <fieldset disabled={disabled}>
-            <legend className="mb-3 text-sm font-semibold">Referências comerciais</legend>
+            <legend className="mb-1 text-sm font-semibold">Referências comerciais</legend>
+            <p className="mb-3 text-sm text-text-muted">Escreva as respostas nos campos. Não precisa anexar nada: a imagem com elas é gerada no envio.</p>
             <div className="space-y-4">
               {COMMERCIAL_REFERENCES.map(({ required }, i) => (
                 <div key={i} role="group" aria-label={`Referência ${i + 1}`}>
@@ -356,12 +358,18 @@ function ProfileForm({ data, onSaved }: { data: PortalDataDTO; onSaved: (d: Port
 }
 
 function SubmitBar({ data, profile, valid, onTouched, onSaved }: { data: PortalDataDTO; profile: Profile; valid: boolean; onTouched: () => void; onSaved: (d: PortalDataDTO) => void }) {
-  const check = documentChecklist(data.requirements, data.documents)
+  // A imagem das referências é gerada e anexada aqui, no envio: não conta como documento que falta
+  const referencesDoc = data.requirements.find((r) => data.commercialReferences && r.name === COMMERCIAL_REFERENCES_DOC)
+  const check = documentChecklist(data.requirements.filter((r) => r !== referencesDoc), data.documents)
   const missing = check.missing.length + check.rejected.length
   const catIssues = data.categoryIssues.length
   const submit = useMutation({
     mutationFn: async () => {
       await api('/portal/me/profile', { method: 'PUT', body: { profile } })
+      if (referencesDoc) {
+        const file = await referencesPng({ name: String(profile.legalName ?? ''), document: data.document }, (profile.commercialReferences ?? []) as CommercialReference[])
+        await upload('/portal/me/documents', { file, documentTypeId: referencesDoc.documentTypeId })
+      }
       return api<PortalDataDTO>('/portal/me/submit', { method: 'POST' })
     },
     onSuccess: onSaved,
@@ -375,7 +383,7 @@ function SubmitBar({ data, profile, valid, onTouched, onSaved }: { data: PortalD
           : catIssues
             ? `Há ${catIssues} pendência(s) nas categorias de atuação (seção 2).`
             : missing
-              ? `Falta(m) ${missing} documento(s) obrigatório(s) na seção ${data.personKind === 'PJ' && data.requirements.some((r) => !r.group) ? 3 : 2}.`
+              ? `Falta(m) ${missing} documento(s) obrigatório(s) na seção ${data.personKind === 'PJ' && data.requirements.some((r) => !r.group && r !== referencesDoc) ? 3 : 2}.`
               : 'Tudo pronto para enviar.'}
       </p>
       <Button
@@ -440,6 +448,8 @@ export default function PortalPage() {
       </Shell>
     )
   const d = data.data
+  // Documentos do modelo; enquanto edita, a imagem das referências fica de fora (é gerada no envio)
+  const modelDocs = d.requirements.filter((r) => !r.group && !(d.canEdit && d.commercialReferences && r.name === COMMERCIAL_REFERENCES_DOC))
 
   return (
     <Shell module={module}>
@@ -494,12 +504,12 @@ export default function PortalPage() {
         )}
 
         {/* Modelo só com referências não tem documentos próprios: os das categorias ficam na seção 2 */}
-        {d.requirements.some((r) => !r.group) && (
+        {modelDocs.length > 0 && (
           <Card>
             <CardHeader title={d.personKind === 'PJ' ? '3. Documentos' : '2. Documentos'} description="Envie PDF ou imagem legível. Cada envio substitui o anterior do mesmo tipo (exceto onde aceita vários arquivos)." />
             <CardBody>
               <DocumentList
-                requirements={d.personKind === 'PJ' ? d.requirements.filter((r) => !r.group) : d.requirements}
+                requirements={modelDocs}
                 documents={d.documents}
                 fileUrl={(doc) => `/api/portal/me/documents/${doc.id}/file`}
                 onUpload={
